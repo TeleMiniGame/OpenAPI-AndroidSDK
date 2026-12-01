@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">游戏中心</string>
+    <string name="games_title">游戏</string>
+    <string name="configuration_needed">请配置商户信息后加载游戏。</string>
+    <string name="recent_games">最近玩过</string>
+    <string name="games_to_try">值得一试</string>
+    <string name="recommended">为你推荐</string>
+    <string name="just_added">新游上架</string>
+    <string name="game_spotlight">游戏精选</string>
+    <string name="explore">探索更多</string>
+    <string name="game_center">游戏中心</string>
+    <string name="open_recent_games">打开最近玩过的游戏记录</string>
+</resources>

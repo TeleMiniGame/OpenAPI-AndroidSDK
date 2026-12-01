@@ -1,0 +1,7 @@
+<resources>
+    <string name="unite_component_new">新游</string>
+    <string name="unite_component_today">今天上架</string>
+    <plurals name="unite_component_days">
+        <item quantity="other">已上架 %1$d 天</item>
+    </plurals>
+</resources>

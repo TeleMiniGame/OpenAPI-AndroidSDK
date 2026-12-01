@@ -1,0 +1,36 @@
+<!-- Source: https://minigame.com/_next/static/media/tag-new.00a95793.svg; verified 2026-11-12. Original paths and gradients; no raster/font dependency. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="41dp" android:height="20dp" android:viewportWidth="41" android:viewportHeight="20">
+    <path android:pathData="M 29.8555,1.5 a 0.5,0.5 0,1 0 1.0,0 a 0.5,0.5 0,1 0 -1.0,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="29.8517" android:startY="1.44423" android:endX="30.8517" android:endY="1.44423">
+                <item android:offset="0" android:color="#189FF9" />
+                <item android:offset="1" android:color="#4CDEFE" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M 38.8555,1.0 a 1.0,1.0 0,1 0 2.0,0 a 1.0,1.0 0,1 0 -2.0,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="38.8479" android:startY="0.888455" android:endX="40.8479" android:endY="0.888455">
+                <item android:offset="0" android:color="#189FF9" />
+                <item android:offset="1" android:color="#4CDEFE" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M 39.8555,6.5 a 0.5,0.5 0,1 0 1.0,0 a 0.5,0.5 0,1 0 -1.0,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="39.8517" android:startY="6.44423" android:endX="40.8517" android:endY="6.44423">
+                <item android:offset="0" android:color="#189FF9" />
+                <item android:offset="1" android:color="#4CDEFE" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0 12.426C0 7.99028 3.60396 4.401 8.03964 4.41604C15.0734 4.4399 24.8205 4.45541 29.1333 4.38126C31.2443 4.34497 33.9889 2.00391 33.9889 2.00391C33.9889 2.00391 33.3601 2.99426 33.3556 3.70202C33.3431 5.63318 38 2.00391 38 2.00391C38 2.00391 36.8141 3.05067 36.1484 6.50391C35.8874 7.85795 35.7625 9.42353 35.7204 10.9983C35.5923 15.7945 31.924 20.0039 27.1261 20.0039H0V12.426Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="-0.144531" android:startY="10" android:endX="37.8555" android:endY="10">
+                <item android:offset="0" android:color="#189FF9" />
+                <item android:offset="1" android:color="#4CDEFE" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M7.48747 16C7.01947 16 6.76747 15.748 6.76747 15.28V8.32C6.76747 7.852 7.01947 7.6 7.48747 7.6H7.99147C8.35147 7.6 8.59147 7.744 8.78347 8.044L11.7595 12.808L12.0115 13.288V8.32C12.0115 7.852 12.2635 7.6 12.7315 7.6H12.9835C13.4515 7.6 13.7035 7.852 13.7035 8.32V15.28C13.7035 15.748 13.4515 16 12.9835 16H12.4795C12.1195 16 11.8795 15.856 11.6875 15.556L8.73547 10.816L8.45947 10.3V15.28C8.45947 15.748 8.20747 16 7.73947 16H7.48747ZM18.2451 16.12C16.4811 16.12 15.0171 14.944 15.0171 13.036C15.0171 11.224 16.3251 9.94 18.1251 9.94C19.7691 9.94 21.1251 10.984 21.1251 12.832C21.1251 13.3 20.8491 13.528 20.4411 13.528H16.6851C16.8771 14.356 17.5371 14.824 18.2811 14.824C18.8211 14.824 19.1691 14.632 19.5411 14.344C19.8171 14.14 20.0211 14.164 20.2491 14.5L20.4051 14.752C20.5731 15.016 20.5491 15.292 20.2491 15.52C19.7691 15.88 19.0731 16.12 18.2451 16.12ZM16.6851 12.484H19.5411C19.3851 11.668 18.8331 11.224 18.1251 11.224C17.4051 11.224 16.8531 11.68 16.6851 12.484ZM23.8068 16C23.4108 16 23.1468 15.82 23.0388 15.436L21.6948 10.816C21.5628 10.348 21.7908 10.06 22.2708 10.06H22.6188C23.0148 10.06 23.2788 10.264 23.3628 10.66L24.0588 13.612L24.1908 14.296L24.2268 14.308L24.3708 13.612L25.1148 10.648C25.2108 10.264 25.4388 10.06 25.8108 10.06H26.2068C26.5788 10.06 26.8068 10.264 26.9028 10.648L27.6468 13.6L27.7908 14.284H27.8268L27.9588 13.588L28.6428 10.66C28.7268 10.264 28.9908 10.06 29.3868 10.06H29.7228C30.2148 10.06 30.4428 10.348 30.2988 10.816L28.9548 15.436C28.8468 15.82 28.5948 16 28.1988 16H27.5988C27.1908 16 26.9508 15.808 26.8428 15.412L26.1708 12.892L26.0148 12.208H25.9788L25.8348 12.892L25.1628 15.424C25.0668 15.82 24.8028 16 24.4068 16H23.8068Z" android:fillColor="#FFFFFF" />
+</vector>

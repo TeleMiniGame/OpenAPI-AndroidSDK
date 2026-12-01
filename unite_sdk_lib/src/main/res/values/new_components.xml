@@ -1,0 +1,9 @@
+<resources>
+    <string name="unite_component_random_title" translatable="false">For You</string>
+    <string name="unite_component_new">New</string>
+    <string name="unite_component_today">New today</string>
+    <plurals name="unite_component_days">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+</resources>

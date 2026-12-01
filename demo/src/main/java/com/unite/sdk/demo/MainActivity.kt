@@ -1,99 +1,84 @@
 package com.unite.sdk.demo
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.RadioGroup
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
-import com.unite.sdk.GameSlotSdk
-import com.unite.sdk.view.GameCenterView
+import androidx.lifecycle.Lifecycle
 
 class MainActivity : AppCompatActivity() {
-    private lateinit var gameCenter: GameCenterView
-    private lateinit var tabDemo: View
-    private lateinit var tabAbout: View
+    private lateinit var navigation: RadioGroup
+    private var selected = NATIVE
 
-    private lateinit var homeFragment: Fragment
-    private lateinit var demoFragment: Fragment
-    private lateinit var active: Fragment
+    private val hallBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            val hall = supportFragmentManager.findFragmentByTag(HALL) as? HallFragment
+            if (hall?.handleBack() != true) navigation.check(R.id.native_tab)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-
-        // 凭证从 local.properties/环境变量注入（BuildConfig），不硬编码进仓库；
-        // 用 M1 的一次性 init：environment 折进 config，appId/appVersion 自动取包信息
-        GameSlotSdk.init(
-            applicationContext,
-            GameSlotSdk.GameSlotConfig(
-                clientId = BuildConfig.UNITE_CLIENT_ID,
-                secretKey = BuildConfig.UNITE_SECRET_KEY,
-                uid = BuildConfig.UNITE_UID,
-                environment = GameSlotSdk.Environment.DEV,
-            )
-        )
-
-        tabDemo = findViewById(R.id.tabDemo)
-        tabAbout = findViewById(R.id.tabAbout)
-
-        val fm = supportFragmentManager
-        homeFragment = fm.findFragmentByTag(TAG_HOME) ?: HomeFragment()
-        demoFragment = fm.findFragmentByTag(TAG_DEMO) ?: DemoFragment()
-
-        if (savedInstanceState == null) {
-            fm.beginTransaction()
-                .add(R.id.contentContainer, homeFragment, TAG_HOME)
-                .add(R.id.contentContainer, demoFragment, TAG_DEMO)
-                .hide(demoFragment)
-                .commit()
-            active = homeFragment
-        } else {
-            // 重建后按恢复的隐藏态判断当前页
-            active = if (demoFragment.isHidden) homeFragment else demoFragment
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
         }
-
-        selectTab(if (active === homeFragment) tabDemo else tabAbout)
-        tabDemo.setOnClickListener {
-            selectTab(tabDemo)
-            showFragment(homeFragment)
+        setContentView(R.layout.activity_main_tabs)
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(R.id.main_tabs_root)) { root, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                or WindowInsetsCompat.Type.ime())
+            root.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
         }
-        tabAbout.setOnClickListener {
-            selectTab(tabAbout)
-            showFragment(demoFragment)
+        navigation = findViewById(R.id.main_navigation)
+        selected = savedInstanceState?.getString(SELECTED) ?: NATIVE
+        val currentButton = if (selected == HALL) R.id.hall_tab else R.id.native_tab
+        navigation.check(currentButton)
+        showPage(selected)
+        navigation.setOnCheckedChangeListener { _, id ->
+            val tag = if (id == R.id.hall_tab) HALL else NATIVE
+            if (tag != selected) showPage(tag)
         }
-
-        gameCenter = findViewById(R.id.gameCenter)
-        gameCenter.setConfig(
-            url = "https://m.minigame.com/main",
-            imageUrl = "https://oss.televs.com/oss/tgpush/2024-11-25/98cf326a-amsg_image_game_581732517872960.png",
-            imageWidthDp = 44,
-            imageHeightDp = 44,
-            title = null
-        )
-        // 配置了大厅位 slot_id 时走大厅位：入口地址取接口下发的 hall_url（覆盖上面的固定 URL），
-        // 曝光/点击按 content_ids="game_center" + 大厅 slot_id 上报
-        if (BuildConfig.UNITE_HALL_SLOT_ID.isNotEmpty()) {
-            gameCenter.loadSlot(BuildConfig.UNITE_HALL_SLOT_ID)
-        }
+        onBackPressedDispatcher.addCallback(this, hallBack)
+        if (savedInstanceState == null) GameShortcuts.openFrom(this, intent)
     }
 
-    /** 固定底部 Tab 的选中态切换。 */
-    private fun selectTab(selected: View) {
-        tabDemo.isSelected = selected === tabDemo
-        tabAbout.isSelected = selected === tabAbout
+    private fun showPage(tag: String) {
+        val manager = supportFragmentManager
+        val previous = manager.findFragmentByTag(if (tag == HALL) NATIVE else HALL)
+        val existing = manager.findFragmentByTag(tag)
+        val page: Fragment = existing ?: if (tag == HALL) {
+            HallFragment.newInstance(BuildConfig.UNITE_HALL_SLOT_ID)
+        } else NativeComponentsFragment()
+        val transaction = manager.beginTransaction().setReorderingAllowed(true)
+        if (previous != null) transaction.hide(previous).setMaxLifecycle(previous, Lifecycle.State.STARTED)
+        if (existing == null) transaction.add(R.id.main_page, page, tag) else transaction.show(page)
+        transaction.setMaxLifecycle(page, Lifecycle.State.RESUMED).setPrimaryNavigationFragment(page).commitNow()
+        selected = tag
+        hallBack.isEnabled = tag == HALL
     }
 
-    /** 页内切换 Fragment，保留各自状态，不跳转新页面。 */
-    private fun showFragment(target: Fragment) {
-        if (target === active) return
-        supportFragmentManager.beginTransaction()
-            .hide(active)
-            .show(target)
-            .commit()
-        active = target
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(SELECTED, selected)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        GameShortcuts.openFrom(this, intent)
     }
 
     private companion object {
-        const val TAG_HOME = "home"
-        const val TAG_DEMO = "demo"
+        const val NATIVE = "native"
+        const val HALL = "hall"
+        const val SELECTED = "selected_page"
     }
 }

@@ -1,0 +1,29 @@
+# 复制到 checkout 外的私有文件，设置 UNITE_PRIVATE_PROPERTIES 指向副本。
+# 九个游戏位、商户 ID 和 API Key 由同一商户提供，保留原始大小写。
+UNITE_CLIENT_ID=
+UNITE_SECRET_KEY=
+UNITE_UID=
+
+UNITE_HALL_SLOT_ID=
+UNITE_BIG_CARD_SLOT_ID=
+UNITE_THREE_CARDS_SLOT_ID=
+UNITE_BIG_VIDEO_SLOT_ID=
+UNITE_NEW_GAMES_SLOT_ID=
+UNITE_RANDOM_GAMES_SLOT_ID=
+UNITE_HISTORY_GAMES_SLOT_ID=
+UNITE_GAME_FLOW_SLOT_ID=
+UNITE_LONG_BANNER_SLOT_ID=
+
+UNITE_COMPONENT_BASE_URL=https://openapi.minigame.ai
+UNITE_EVENT_BASE_URL=https://stats.minigame.com
+UNITE_M_ICON_ENABLED=false
+
+# 可选，分别填适用于退弹推荐的 threeCards 位和获明确授权用于退弹广告的 longBanner 位。
+UNITE_EXIT_RECOMMENDATION_SLOT_ID=
+UNITE_EXIT_AD_SLOT_ID=
+
+# 可选，签名 release 时填客户自己的密钥库与口令。
+# DEMO_STORE_FILE=/absolute/path/to/customer-release.jks
+# DEMO_STORE_PASSWORD=
+# DEMO_KEY_ALIAS=
+# DEMO_KEY_PASSWORD=

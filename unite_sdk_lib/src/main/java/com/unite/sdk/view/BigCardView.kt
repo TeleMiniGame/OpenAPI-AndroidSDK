@@ -1,5 +1,6 @@
 package com.unite.sdk.view
 
+import com.unite.sdk.slot.MIconPolicy
 import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.Typeface
@@ -29,7 +30,13 @@ class BigCardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : FrameLayout(context, attrs, defStyleAttr) {
+) : FrameLayout(context, attrs, defStyleAttr), HomeContentSource {
+    private var contentListener: ((ComponentContentState) -> Unit)? = null
+
+    override fun setContentStateListener(listener: ((ComponentContentState) -> Unit)?) {
+        contentListener = listener
+    }
+
 
     enum class BadgeStyle {
         HOT,
@@ -62,9 +69,11 @@ class BigCardView @JvmOverloads constructor(
 
     private val desiredWidthPx = resources.designPx(335)
     private val bottomHeightPx = resources.designPx(44)
-    private val coverHeightPx = resources.designPx(220)
+    private var coverHeightPx = resources.designPx(220)
+    private lateinit var coverContainer: FrameLayout
+    private lateinit var coverPlaceholder: View
+    private lateinit var skeletonBottom: LinearLayout
 
-    private val desiredHeightPx = resources.designPx(275)
 
     private val impressionTracker = ImpressionTracker(
         hostView = this,
@@ -81,7 +90,7 @@ class BigCardView @JvmOverloads constructor(
     }
 
     init {
-        val radius = resources.designPx(10).toFloat()
+        val radius = resources.designPx(12).toFloat()
         background = GradientDrawable().apply {
             setColor(Color.WHITE)
             cornerRadius = radius
@@ -110,7 +119,7 @@ class BigCardView @JvmOverloads constructor(
             )
         }
 
-        val coverContainer = FrameLayout(context).apply {
+        coverContainer = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 coverHeightPx
@@ -150,6 +159,7 @@ class BigCardView @JvmOverloads constructor(
             marginEnd = 0
         }
         cornerBadge.setImageResource(R.drawable.ic_badge_m27)
+        if (!MIconPolicy.enabled) cornerBadge.visibility = GONE
         cornerBadge.elevation = resources.designPx(4).toFloat()
 
         coverContainer.addView(coverView)
@@ -173,8 +183,8 @@ class BigCardView @JvmOverloads constructor(
         // Icon container with badge
         val iconContainer = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
-                resources.designPx(40),
-                resources.designPx(40)
+                resources.designPx(44),
+                resources.designPx(44)
             ).apply {
                 marginEnd = resources.designPx(10)
             }
@@ -200,6 +210,7 @@ class BigCardView @JvmOverloads constructor(
             marginEnd = 0
         }
         iconCornerBadge.setImageResource(R.drawable.ic_badge_m)
+        if (!MIconPolicy.enabled) iconCornerBadge.visibility = GONE
         iconCornerBadge.elevation = resources.designPx(2).toFloat()
 
         iconContainer.addView(iconView)
@@ -229,8 +240,12 @@ class BigCardView @JvmOverloads constructor(
         playButton.applyPreset(
             size = SlotActionButton.SizePreset.W63_H26,
             background = SlotActionButton.BackgroundPreset.GRADIENT_BLUE_TEAL,
-            radiusPx = 37
+            radiusPx = 40
         )
+        playButton.layoutParams = playButton.layoutParams.apply {
+            width = resources.designPx(64)
+            height = resources.designPx(28)
+        }
         playButton.setOnClickListener { handleClick() }
 
         textBox.addView(titleView)
@@ -269,16 +284,18 @@ class BigCardView @JvmOverloads constructor(
     fun loadSlot(gameSlot: String) {
         this.gameSlot = gameSlot
         val gameSlotId = this.gameSlot ?: return
-        SlotApi.loadSlots(gameSlotId) { result ->
+        SlotApi.loadDisplaySlots(gameSlotId, longBanner = false, finalOnly = contentListener != null) { result ->
             result.onSuccess { list ->
                 if (list.isEmpty()) {
                     hideSkeleton()
+                    contentListener?.invoke(ComponentContentState.EMPTY)
                     slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
                     return@onSuccess
                 }
                 tryBindSlot(list, 0)
             }.onFailure {
                 hideSkeleton()
+                contentListener?.invoke(ComponentContentState.FAILED)
                 slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlot ?: "")
             }
         }
@@ -287,6 +304,7 @@ class BigCardView @JvmOverloads constructor(
     private fun tryBindSlot(list: List<GameSlot>, index: Int) {
         if (index >= list.size) {
             hideSkeleton()
+            contentListener?.invoke(ComponentContentState.FAILED)
             slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
             return
         }
@@ -302,6 +320,7 @@ class BigCardView @JvmOverloads constructor(
             target = coverView,
             onSuccess = {
                 bindSlot(gs)
+                contentListener?.invoke(ComponentContentState.READY)
                 slotListener?.onSlotLoaded(gs, gameSlot ?: "")
                 Log.i("mlog", "show Big card index=$index")
                 slotListener?.onSlotShow(gs, gameSlot ?: "")
@@ -382,24 +401,26 @@ class BigCardView @JvmOverloads constructor(
             setBackgroundColor(Color.WHITE)
         }
 
-        val coverPlaceholder = View(context).apply {
+        coverPlaceholder = View(context).apply {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, coverHeightPx)
             background = GradientDrawable().apply { setColor(Color.parseColor("#E8E8E8")) }
         }
         skeletonPlaceholders.add(coverPlaceholder)
 
-        val pad = resources.designPx(10)
+        val pad = 0
         val bottom = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, bottomHeightPx).apply {
-                topMargin = coverHeightPx
+                topMargin = coverHeightPx + resources.designPx(4)
             }
             setPadding(pad, pad, pad, pad)
         }
 
+        skeletonBottom = bottom
+
         val iconPlaceholder = View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(resources.designPx(40), resources.designPx(40)).apply {
+            layoutParams = LinearLayout.LayoutParams(resources.designPx(44), resources.designPx(44)).apply {
                 marginEnd = resources.designPx(10)
             }
             background = GradientDrawable().apply {
@@ -436,12 +457,12 @@ class BigCardView @JvmOverloads constructor(
         skeletonPlaceholders.add(descPlaceholder)
 
         val buttonPlaceholder = View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(resources.designPx(63), resources.designPx(26)).apply {
+            layoutParams = LinearLayout.LayoutParams(resources.designPx(64), resources.designPx(28)).apply {
                 gravity = Gravity.CENTER_VERTICAL
             }
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#E8E8E8"))
-                cornerRadius = resources.designPx(37).toFloat()
+                cornerRadius = resources.designPx(40).toFloat()
             }
         }
         skeletonPlaceholders.add(buttonPlaceholder)
@@ -499,6 +520,16 @@ class BigCardView @JvmOverloads constructor(
             MeasureSpec.AT_MOST -> minOf(desiredWidthPx, widthSize)
             else -> desiredWidthPx
         }
+        // OpenAPI V4: cover 327 x 219.88. Derive height from the actual inner
+        // width so host MATCH_PARENT widths cannot distort the cover aspect ratio.
+        coverHeightPx = (((w - paddingLeft - paddingRight).coerceAtLeast(0) *
+            219.88 / 327.0) + 0.5).toInt()
+        coverContainer.layoutParams.height = coverHeightPx
+        coverPlaceholder.layoutParams.height = coverHeightPx
+        (skeletonBottom.layoutParams as LayoutParams).topMargin =
+            coverHeightPx + resources.designPx(4)
+        val desiredHeightPx = paddingTop + coverHeightPx + resources.designPx(4) +
+            bottomHeightPx + paddingBottom
         val h = when (heightMode) {
             MeasureSpec.EXACTLY -> heightSize
             MeasureSpec.AT_MOST -> minOf(desiredHeightPx, heightSize)

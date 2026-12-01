@@ -1,0 +1,2 @@
+/build_demo.sh text eol=lf
+/gradlew text eol=lf

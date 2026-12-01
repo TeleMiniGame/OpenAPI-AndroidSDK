@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Properties
 
 plugins {
@@ -5,80 +6,103 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-// 凭证与签名口令一律不进仓库：从 local.properties（已 gitignore）或环境变量读取。
-// 开源/新 clone 环境缺省时用占位值，工程可编译，跑通需自行配置（见 README）。
-val localProps = Properties().apply {
-    val f = rootProject.file("local.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
+fun readProperties(file: File) = Properties().apply {
+    if (file.isFile) file.reader(Charsets.UTF_8).use { load(it) }
 }
 
-fun secret(key: String, fallback: String = ""): String =
-    (localProps.getProperty(key) ?: System.getenv(key) ?: fallback)
+val localSettings = readProperties(rootProject.file("local.properties"))
+val privatePath = System.getenv("UNITE_PRIVATE_PROPERTIES") ?: localSettings.getProperty("UNITE_PRIVATE_PROPERTIES")
+val privateSettings = privatePath?.let {
+    val file = rootProject.file(it)
+    require(file.isFile) { "UNITE_PRIVATE_PROPERTIES must point to a readable file" }
+    readProperties(file)
+} ?: Properties()
 
-val uniteClientId = secret("UNITE_CLIENT_ID", "YOUR_CLIENT_ID")
-val uniteSecretKey = secret("UNITE_SECRET_KEY", "YOUR_SECRET_KEY")
-val uniteUid = secret("UNITE_UID", "demo_user")
-// 大厅游戏位（slot_type=gameCenter）的 slot_id，运营分配；为空时 demo 走旧 setConfig 固定 URL 路径
-val uniteHallSlotId = secret("UNITE_HALL_SLOT_ID")
+fun setting(name: String, fallback: String = ""): String =
+    System.getenv(name) ?: privateSettings.getProperty(name) ?: localSettings.getProperty(name) ?: fallback
+
+// Keep each credential pair from one source. An override must supply both fields together.
+val credentialPair = listOf(
+    System.getenv("UNITE_CLIENT_ID") to System.getenv("UNITE_SECRET_KEY"),
+    privateSettings.getProperty("UNITE_CLIENT_ID", privateSettings.getProperty("CLIENT_ID")) to
+        privateSettings.getProperty("UNITE_SECRET_KEY", privateSettings.getProperty("API_KEY")),
+    localSettings.getProperty("UNITE_CLIENT_ID") to localSettings.getProperty("UNITE_SECRET_KEY")
+).firstOrNull { (id, key) -> id != null || key != null }
+require(credentialPair == null || (!credentialPair.first.isNullOrBlank() && !credentialPair.second.isNullOrBlank())) {
+    "Supply UNITE_CLIENT_ID and UNITE_SECRET_KEY together in the same source"
+}
+
+fun origin(name: String, fallback: String): String {
+    val value = setting(name, fallback).trimEnd('/')
+    val uri = URI(value)
+    require(uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.rawPath.isNullOrEmpty() &&
+        uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+        "$name must be an HTTPS origin without a path, credentials, query, or fragment"
+    }
+    return value
+}
+
+fun javaString(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
+
+val demoStore = setting("DEMO_STORE_FILE")
+val demoFields = mapOf(
+    "UNITE_CLIENT_ID" to credentialPair?.first.orEmpty(),
+    "UNITE_SECRET_KEY" to credentialPair?.second.orEmpty(),
+    "UNITE_UID" to setting("UNITE_UID"),
+    "UNITE_COMPONENT_BASE_URL" to origin("UNITE_COMPONENT_BASE_URL", "https://openapi.minigame.ai"),
+    "UNITE_EVENT_BASE_URL" to origin("UNITE_EVENT_BASE_URL", "https://stats.minigame.com")
+)
 
 android {
     namespace = "com.unite.sdk.demo"
     compileSdk = 36
 
     signingConfigs {
-        create("release") {
-            storeFile = file("keystore/demo-release.jks")
-            storePassword = secret("DEMO_STORE_PASSWORD")
-            keyAlias = secret("DEMO_KEY_ALIAS", "demo")
-            keyPassword = secret("DEMO_KEY_PASSWORD")
+        if (demoStore.isNotBlank()) {
+            create("customerRelease") {
+                storeFile = rootProject.file(demoStore)
+                storePassword = setting("DEMO_STORE_PASSWORD")
+                keyAlias = setting("DEMO_KEY_ALIAS", "demo")
+                keyPassword = setting("DEMO_KEY_PASSWORD")
+            }
         }
     }
-
-
     buildFeatures {
         viewBinding = true
         buildConfig = true
     }
-
     defaultConfig {
-        applicationId = "com.unite.sdk.demo"
+        applicationId = "com.unite.sdk.demo.customer"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
-
-        buildConfigField("String", "UNITE_CLIENT_ID", "\"$uniteClientId\"")
-        buildConfigField("String", "UNITE_SECRET_KEY", "\"$uniteSecretKey\"")
-        buildConfigField("String", "UNITE_UID", "\"$uniteUid\"")
-        buildConfigField("String", "UNITE_HALL_SLOT_ID", "\"$uniteHallSlotId\"")
-
+        versionCode = 20261201
+        versionName = "1.2.4"
+        demoFields.forEach { (name, value) -> buildConfigField("String", name, javaString(value)) }
+        listOf("HALL", "BIG_CARD", "THREE_CARDS", "BIG_VIDEO", "NEW_GAMES", "RANDOM_GAMES",
+            "HISTORY_GAMES", "GAME_FLOW", "LONG_BANNER", "EXIT_RECOMMENDATION", "EXIT_AD").forEach { type ->
+            val name = "UNITE_${type}_SLOT_ID"
+            buildConfigField("String", name, javaString(setting(name)))
+        }
+        buildConfigField("boolean", "UNITE_M_ICON_ENABLED", setting("UNITE_M_ICON_ENABLED", "false").toBooleanStrict().toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            if (demoStore.isNotBlank()) signingConfig = signingConfigs.getByName("customerRelease")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    kotlinOptions {
-        jvmTarget = "11"
-    }
-
-
+    kotlinOptions { jvmTarget = "11" }
 }
 
 dependencies {
     implementation(project(":unite_sdk_lib"))
-
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)

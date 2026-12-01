@@ -16,4 +16,12 @@
     <declare-styleable name="GameCenterView">
         <attr name="slotId" />
     </declare-styleable>
+    <declare-styleable name="LongBannerView">
+        <attr name="slotId" />
+        <attr name="longBannerSize">
+            <enum name="banner720x90" value="0" />
+            <enum name="banner746x90" value="1" />
+            <enum name="banner750x200" value="2" />
+        </attr>
+    </declare-styleable>
 </resources>

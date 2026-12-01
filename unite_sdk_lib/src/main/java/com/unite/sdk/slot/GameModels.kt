@@ -2,6 +2,7 @@ package com.unite.sdk.slot
 
 import com.google.gson.JsonElement
 import com.google.gson.annotations.SerializedName
+import com.google.gson.annotations.JsonAdapter
 
 data class GameListApiResponse(
     @SerializedName("code") val code: Int?,
@@ -45,8 +46,18 @@ data class GameDetail(
     @SerializedName("flash") val flash: String?,
     @SerializedName("video") val video: String?,
     @SerializedName("orientation") val orientation: String?,
-    @SerializedName("createdAt") val createdAt: String?
-)
+    @SerializedName("createdAt") val createdAt: String?,
+    @SerializedName("banner_variants")
+    @JsonAdapter(BannerVariantsAdapter::class, nullSafe = false)
+    val bannerVariants: List<BannerVariant> = emptyList()
+) {
+    // Gson must use a constructor so an absent optional array retains its default.
+    constructor() : this(
+        name = null, catalog = null, categories = null, howToPlay = null, description = null,
+        icon = null, bigIcon = null, smallIcon = null, banner = null, badgeIcon = null,
+        mIcon = null, flash = null, video = null, orientation = null, createdAt = null
+    )
+}
 
 data class GameSlot(
     val id: String,
@@ -60,6 +71,7 @@ data class GameSlot(
     // 的旧游戏，污染 CTR/归因。后台刷新成功后视图会拿到 provisional=false 的新数据再计曝光；
     // 刷新失败则回落为把这批缓存数据以 provisional=false 重新下发（此时才计曝光）。见 AdApi。
     val provisional: Boolean = false,
+    val requestId: String = "",
 ) {
     companion object {
         // m_icon 取值约定：空/缺省 = 显示 SDK 内置默认 M 标；URL = 加载服务端下发的自定义 M 标；
@@ -105,19 +117,19 @@ data class GameSlot(
         get() = link.normalizeUrl()
 
     val icon: String
-        get() = detail.icon.normalizeUrl()
+        get() = materialUrl(detail.icon)
 
     val bigIcon: String
-        get() = detail.bigIcon.normalizeUrl()
+        get() = materialUrl(detail.bigIcon)
 
     val smallIcon: String
-        get() = detail.smallIcon.normalizeUrl()
+        get() = materialUrl(detail.smallIcon)
 
     val flash: String
-        get() = detail.flash.normalizeUrl()
+        get() = materialUrl(detail.flash)
 
     val banner: String
-        get() = detail.banner.normalizeUrl()
+        get() = materialUrl(detail.banner)
 
     val badgeIcon: String
         get() = detail.badgeIcon.normalizeUrl()
@@ -125,8 +137,11 @@ data class GameSlot(
     val mIcon: String
         get() = detail.mIcon.normalizeUrl()
 
+    internal fun materialUrl(raw: String?, longBanner: Boolean = false): String =
+        MIconPolicy.material(raw.normalizeUrl(), this, longBanner)
+
     val mIconHidden: Boolean
-        get() = mIcon.equals(M_ICON_HIDE, ignoreCase = true)
+        get() = !MIconPolicy.enabled || mIcon.equals(M_ICON_HIDE, ignoreCase = true)
 
     // 服务端已用 OSS 把 M 标合成进图片素材（banner/big_icon/flash/icon/small_icon）。
     val mIconComposited: Boolean
@@ -155,13 +170,13 @@ data class GameSlot(
         get() = !mIconHidden
 
     val cover: String
-        get() = (detail.banner ?: detail.bigIcon ?: detail.icon).normalizeUrl()
+        get() = materialUrl(detail.banner ?: detail.bigIcon ?: detail.icon)
 
     val image: String
-        get() = (detail.icon ?: detail.smallIcon).normalizeUrl()
+        get() = materialUrl(detail.icon ?: detail.smallIcon)
 
     val thumbnailUrl: String
-        get() = (detail.smallIcon ?: detail.icon).normalizeUrl()
+        get() = materialUrl(detail.smallIcon ?: detail.icon)
 
     val video: String
         get() = detail.video.normalizeUrl()

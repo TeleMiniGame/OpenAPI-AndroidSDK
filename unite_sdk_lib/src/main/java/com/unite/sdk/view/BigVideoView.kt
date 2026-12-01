@@ -1,5 +1,6 @@
 package com.unite.sdk.view
 
+import com.unite.sdk.slot.MIconPolicy
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
@@ -36,7 +37,13 @@ class BigVideoView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : FrameLayout(context, attrs, defStyleAttr) {
+) : FrameLayout(context, attrs, defStyleAttr), HomeContentSource {
+    private var contentListener: ((ComponentContentState) -> Unit)? = null
+
+    override fun setContentStateListener(listener: ((ComponentContentState) -> Unit)?) {
+        contentListener = listener
+    }
+
 
     private var gameSlot: String? = null
     // 布局里 app:slotId 的值；attach 时若尚未 loadSlot 则自动加载（零代码接入）。
@@ -186,6 +193,7 @@ class BigVideoView @JvmOverloads constructor(
 
         }
         cornerBadge.setImageResource(R.drawable.ic_badge_m34)
+        if (!MIconPolicy.enabled) cornerBadge.visibility = GONE
         cornerBadge.elevation = resources.designPx(4).toFloat()
 
         coverContainer.addView(coverImageView)
@@ -234,6 +242,7 @@ class BigVideoView @JvmOverloads constructor(
             marginEnd = 0
         }
         iconCornerBadge.setImageResource(R.drawable.ic_badge_m)
+        if (!MIconPolicy.enabled) iconCornerBadge.visibility = GONE
         iconCornerBadge.elevation = resources.designPx(2).toFloat()
 
         iconContainer.addView(iconView)
@@ -292,16 +301,18 @@ class BigVideoView @JvmOverloads constructor(
     fun loadSlot(gameSlot: String) {
         this.gameSlot = gameSlot
         val slotId = gameSlot
-        SlotApi.loadSlots(slotId) { result ->
+        SlotApi.loadDisplaySlots(slotId, longBanner = false, finalOnly = contentListener != null) { result ->
             result.onSuccess { list ->
                 if (list.isEmpty()) {
                     hideSkeleton()
+                    contentListener?.invoke(ComponentContentState.EMPTY)
                     slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
                     return@onSuccess
                 }
                 tryBindSlot(list, 0)
             }.onFailure {
                 hideSkeleton()
+                contentListener?.invoke(ComponentContentState.FAILED)
                 slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlot ?: "")
             }
         }
@@ -310,6 +321,7 @@ class BigVideoView @JvmOverloads constructor(
     private fun tryBindSlot(list: List<GameSlot>, index: Int) {
         if (index >= list.size) {
             hideSkeleton()
+            contentListener?.invoke(ComponentContentState.FAILED)
             slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
             return
         }
@@ -324,6 +336,7 @@ class BigVideoView @JvmOverloads constructor(
             target = coverImageView,
             onSuccess = {
                 bindSlot(gs)
+                contentListener?.invoke(ComponentContentState.READY)
                 slotListener?.onSlotLoaded(gs, gameSlot ?: "")
                 slotListener?.onSlotShow(gs, gameSlot ?: "")
             },

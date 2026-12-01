@@ -7,10 +7,14 @@ import com.google.gson.Gson
 import com.unite.sdk.GameSlotSdk
 import com.unite.sdk.slot.GameSlot
 import com.unite.sdk.slot.GameListApiResponse
+import com.unite.sdk.slot.LongBannerContract
 import com.unite.sdk.slot.toGameSlot
 import com.unite.sdk.utils.Device
 import com.unite.sdk.utils.ImageLoader
 import com.unite.sdk.utils.PublicIp
+
+internal fun longBannerCacheKey(legacyKey: String, configurationId: String): String =
+    "longBanner:$configurationId:$legacyKey"
 
 object SlotApi {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -31,17 +35,28 @@ object SlotApi {
         loadSlotsInternal(gameSlotId, retriesLeft = 1, callback)
     }
 
+    fun loadLongBannerSlots(gameSlotId: String, callback: (Result<List<GameSlot>>) -> Unit) {
+        loadSlotsInternal(gameSlotId, retriesLeft = 1, callback, longBanner = true)
+    }
+
+    /** An attached host that keeps the old view visible can wait for a single settled render. */
+    internal fun loadDisplaySlots(
+        gameSlotId: String, longBanner: Boolean, finalOnly: Boolean, callback: (Result<List<GameSlot>>) -> Unit
+    ) = loadSlotsInternal(gameSlotId, retriesLeft = 1, callback, longBanner, finalOnly)
+
     private fun loadSlotsInternal(
         gameSlotId: String,
         retriesLeft: Int,
-        callback: (Result<List<GameSlot>>) -> Unit
+        callback: (Result<List<GameSlot>>) -> Unit,
+        longBanner: Boolean = false,
+        finalOnly: Boolean = false
     ) {
         // 包一层：失败且还有重试次数时延时重投，否则把结果交还给真正的 callback。成功（含空列表）直接透传。
         val retryingCallback: (Result<List<GameSlot>>) -> Unit = { result ->
             if (result.isFailure && retriesLeft > 0) {
                 Log.w("mlog", "loadSlots failed, retry in ${RETRY_DELAY_MS}ms slot=$gameSlotId left=$retriesLeft err=${result.exceptionOrNull()?.message}")
                 mainHandler.postDelayed({
-                    loadSlotsInternal(gameSlotId, retriesLeft - 1, callback)
+                    loadSlotsInternal(gameSlotId, retriesLeft - 1, callback, longBanner, finalOnly)
                 }, RETRY_DELAY_MS)
             } else {
                 callback(result)
@@ -63,24 +78,29 @@ object SlotApi {
 
 
         val params = Device.buildSlotParams(gameSlotId)
-        val cacheKey = buildCacheKey(url, params)
+        val cacheKey = buildCacheKey(url, params).let {
+            if (longBanner) longBannerCacheKey(it, GameSlotSdk.historyConfigurationId()) else it
+        }
 
         // 1. Fresh cache hit → return immediately
-        loadCachedSlots(cacheKey, GameSlotSdk.adCacheTtlMs)?.let { slots ->
+        loadCachedSlots(cacheKey, GameSlotSdk.adCacheTtlMs, longBanner)?.let { slots ->
             Log.i("mlog", "loadSlots hit fresh cache slot=$gameSlotId size=${slots.size}")
-            prefetchAssets(slots)
+            if (!longBanner) prefetchAssets(slots)
             mainHandler.post { callback(Result.success(slots)) }
             return
         }
 
         // 2. Stale cache hit → 先渲染兜底（标记 provisional，视图渲染但不计曝光），后台静默刷新
-        val staleSlots = loadCachedSlots(cacheKey, GameSlotSdk.adCacheFallbackMaxAgeMs)
+        val staleSlots = loadCachedSlots(cacheKey, GameSlotSdk.adCacheFallbackMaxAgeMs, longBanner)
         if (staleSlots != null) {
             Log.i("mlog", "loadSlots hit stale cache slot=$gameSlotId size=${staleSlots.size}")
-            prefetchAssets(staleSlots)
+            if (!longBanner) prefetchAssets(staleSlots)
             val provisional = staleSlots.map { it.copy(provisional = true) }
-            mainHandler.post { callback(Result.success(provisional)) }
-            refreshInBackground(cacheKey, gameSlotId, url, params, staleSlots, callback)
+            // An empty list cannot carry provisional state; wait for the final result in this case.
+            if (!finalOnly && (!longBanner || provisional.isNotEmpty())) {
+                mainHandler.post { callback(Result.success(provisional)) }
+            }
+            refreshInBackground(cacheKey, gameSlotId, url, params, staleSlots, callback, longBanner)
             return
         }
 
@@ -94,9 +114,9 @@ object SlotApi {
             result.onSuccess { body ->
                 Log.d("mlog", "loadSlots network success slot=$gameSlotId body=$body")
                 try {
-                    val slots = parseSlots(body)
+                    val slots = parseSlots(body, longBanner)
                     SlotCacheStore.write(cacheKey, body)
-                    prefetchAssets(slots)
+                    if (!longBanner) prefetchAssets(slots)
                     dispatchInFlight(cacheKey, Result.success(slots))
                 } catch (e: Exception) {
                     Log.e("mlog", "loadSlots parse failed slot=$gameSlotId err=${e.message}")
@@ -139,7 +159,7 @@ object SlotApi {
     ) {
         val retryingCallback: (Result<String>) -> Unit = { result ->
             if (result.isFailure && retriesLeft > 0) {
-                Log.w("mlog", "loadHallUrl failed, retry in ${RETRY_DELAY_MS}ms slot=$gameSlotId err=${result.exceptionOrNull()?.message}")
+                Log.w("mlog", "loadHallUrl failed, retry in ${RETRY_DELAY_MS}ms slot=$gameSlotId error=${result.exceptionOrNull()?.javaClass?.simpleName}")
                 mainHandler.postDelayed({
                     loadHallUrlInternal(gameSlotId, retriesLeft - 1, callback)
                 }, RETRY_DELAY_MS)
@@ -160,14 +180,14 @@ object SlotApi {
             return
         }
         val params = Device.buildSlotParams(gameSlotId)
-        val cacheKey = buildCacheKey(url, params)
+        val cacheKey = "gameCenter:${GameSlotSdk.historyConfigurationId()}:${buildCacheKey(url, params)}"
 
         // 新鲜缓存命中（域名变更时以最新响应为准：fresh TTL 默认仅 5s，可接受）
         val cachedBody = SlotCacheStore.read(cacheKey, GameSlotSdk.adCacheTtlMs)
         if (cachedBody != null) {
             val hall = try { parseHallUrl(cachedBody) } catch (_: Exception) { null }
             if (hall != null) {
-                Log.i("mlog", "loadHallUrl hit cache slot=$gameSlotId hall=$hall")
+                Log.i("mlog", "loadHallUrl cache hit")
                 mainHandler.post { callback(Result.success(hall)) }
                 return
             }
@@ -177,15 +197,15 @@ object SlotApi {
             result.onSuccess { body ->
                 try {
                     val hall = parseHallUrl(body)
-                    SlotCacheStore.write(cacheKey, body)
-                    Log.i("mlog", "loadHallUrl network success slot=$gameSlotId hall=$hall")
+                    if (com.unite.sdk.slot.GameCenterEntry.isWebUrl(hall)) SlotCacheStore.write(cacheKey, body)
+                    Log.i("mlog", "loadHallUrl network success")
                     retryingCallback(Result.success(hall))
                 } catch (e: Exception) {
-                    Log.e("mlog", "loadHallUrl parse failed slot=$gameSlotId err=${e.message}")
+                    Log.e("mlog", "loadHallUrl parse failed: ${e.javaClass.simpleName}")
                     retryingCallback(Result.failure(e))
                 }
             }.onFailure { e ->
-                Log.e("mlog", "loadHallUrl network failed slot=$gameSlotId err=${e.message}")
+                Log.e("mlog", "loadHallUrl network failed: ${e.javaClass.simpleName}")
                 retryingCallback(Result.failure(e))
             }
         }
@@ -212,7 +232,8 @@ object SlotApi {
         url: String,
         params: Map<String, String>,
         staleSlots: List<GameSlot>,
-        callback: (Result<List<GameSlot>>) -> Unit
+        callback: (Result<List<GameSlot>>) -> Unit,
+        longBanner: Boolean = false
     ) {
         val onRefreshed: (Result<List<GameSlot>>) -> Unit = { result ->
             // 成功用新数据；失败回落到缓存内容。两者都是 provisional=false（parseSlots 默认 false；
@@ -232,9 +253,9 @@ object SlotApi {
             result.onSuccess { body ->
                 Log.d("mlog", "loadSlots background refresh success slot=$gameSlotId")
                 try {
-                    val slots = parseSlots(body)
+                    val slots = parseSlots(body, longBanner)
                     SlotCacheStore.write(cacheKey, body)
-                    prefetchAssets(slots)
+                    if (!longBanner) prefetchAssets(slots)
                     dispatchInFlight(cacheKey, Result.success(slots))
                 } catch (e: Exception) {
                     Log.e("mlog", "loadSlots background refresh parse failed err=${e.message}")
@@ -247,10 +268,10 @@ object SlotApi {
         }
     }
 
-    private fun loadCachedSlots(cacheKey: String, maxAgeMs: Long): List<GameSlot>? {
+    private fun loadCachedSlots(cacheKey: String, maxAgeMs: Long, longBanner: Boolean = false): List<GameSlot>? {
         val cachedBody = SlotCacheStore.read(cacheKey, maxAgeMs) ?: return null
         return try {
-            parseSlots(cachedBody)
+            parseSlots(cachedBody, longBanner)
         } catch (e: Exception) {
             Log.e("mlog", "loadSlots cache parse failed err=${e.message}")
             null
@@ -298,7 +319,9 @@ object SlotApi {
         }
     }
 
-    private fun parseSlots(json: String): List<GameSlot> {
+    private fun parseSlots(json: String, longBanner: Boolean = false): List<GameSlot> {
+        // Long banners retain their own response association; never replace the legacy global session.
+        if (longBanner) return LongBannerContract.parse(json)
         val resp = gson.fromJson(json, GameListApiResponse::class.java)
         if (resp.code != 200) {
             throw IllegalStateException("api code=${resp.code} msg=${resp.message.orEmpty()}")

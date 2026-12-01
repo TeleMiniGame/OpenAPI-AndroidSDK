@@ -21,7 +21,13 @@ class GameCenterView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : FrameLayout(context, attrs, defStyleAttr) {
+) : FrameLayout(context, attrs, defStyleAttr), HomeContentSource {
+    private var contentListener: ((ComponentContentState) -> Unit)? = null
+
+    override fun setContentStateListener(listener: ((ComponentContentState) -> Unit)?) {
+        contentListener = listener
+    }
+
 
     private val image = ImageView(context)
     private val titleView = TextView(context)
@@ -102,6 +108,7 @@ class GameCenterView @JvmOverloads constructor(
             result.onSuccess { hallUrl ->
                 // 契约：hall_url 非空 ⇒ 大厅位；空串 = 该 slot 不是大厅位（普通位因 EmitUnpopulated 也带空串）
                 if (hallUrl.isEmpty()) {
+                    contentListener?.invoke(ComponentContentState.EMPTY)
                     slotListener?.onSlotFailed("Not a hall slot (empty hall_url)", gameSlot)
                     return@onSuccess
                 }
@@ -111,10 +118,12 @@ class GameCenterView @JvmOverloads constructor(
                 impressionTracker.reset()
                 impressionTracker.track(GameSlot.GAME_CENTER_CONTENT_ID, this)
                 impressionTracker.schedule()
+                contentListener?.invoke(ComponentContentState.READY)
                 slotListener?.onSlotLoaded(gs, gameSlot)
                 slotListener?.onSlotShow(gs, gameSlot)
-                Log.i("mlog", "gameCenter 大厅位加载成功 hall_url=$hallUrl")
+                Log.i("mlog", "gameCenter 大厅位加载成功")
             }.onFailure {
+                contentListener?.invoke(ComponentContentState.FAILED)
                 slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlot)
             }
         }

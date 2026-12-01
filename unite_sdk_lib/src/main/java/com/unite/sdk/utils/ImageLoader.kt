@@ -13,6 +13,26 @@ import com.unite.sdk.GameSlotSdk
 import java.io.File
 
 object ImageLoader {
+    /** Detached, generation-guarded consumers must not use Coil's View target/size resolver. */
+    internal fun loadOriginal(context: Context, url: String,
+        onSuccess: (android.graphics.drawable.Drawable) -> Unit, onError: () -> Unit) {
+        ensureImageLoader(context).enqueue(ImageRequest.Builder(context)
+            .data(url)
+            .size(Size.ORIGINAL)
+            .target(onSuccess = onSuccess, onError = { onError() })
+            .build())
+    }
+    /** Loads a software thumbnail suitable for non-View consumers such as pinned shortcuts. */
+    fun loadThumbnail(context: Context, url: String, sizePx: Int,
+        onLoaded: (android.graphics.drawable.Drawable?) -> Unit) {
+        ensureImageLoader(context).enqueue(ImageRequest.Builder(context)
+            .data(normalizeUrl(url))
+            .size(sizePx)
+            .allowHardware(false)
+            .target(onSuccess = onLoaded, onError = { onLoaded(null) })
+            .build())
+    }
+
     private const val TAG = "mlog"
     private const val MEMORY_CACHE_PERCENT = 0.2
     private const val DISK_CACHE_BYTES = 64L * 1024L * 1024L

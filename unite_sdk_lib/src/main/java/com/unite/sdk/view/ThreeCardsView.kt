@@ -23,7 +23,13 @@ class ThreeCardsView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : FrameLayout(context, attrs, defStyleAttr) {
+) : FrameLayout(context, attrs, defStyleAttr), HomeContentSource {
+    private var contentListener: ((ComponentContentState) -> Unit)? = null
+
+    override fun setContentStateListener(listener: ((ComponentContentState) -> Unit)?) {
+        contentListener = listener
+    }
+
 
     // threeCards 对齐分布式 API 契约：该游戏位只有**一种**规范渲染 = 106×188 竖卡
     // （GameAdCardVertical106_188View，白描边+右下角 M 标，与 OpenAPI-V4 §7 threecard UI 标注
@@ -36,6 +42,7 @@ class ThreeCardsView @JvmOverloads constructor(
         val ta = context.obtainStyledAttributes(it, com.unite.sdk.R.styleable.ThreeCardsView)
         try { ta.getString(com.unite.sdk.R.styleable.ThreeCardsView_slotId) } finally { ta.recycle() }
     }
+    private var playButtonVisible = true
     private var slotListener: SlotListener? = null
     private var slotList: List<GameSlot> = emptyList()
     private val handler = Handler(Looper.getMainLooper())
@@ -91,6 +98,22 @@ class ThreeCardsView @JvmOverloads constructor(
         impressionTracker.start()
     }
 
+    /** Defaults to true. When hidden, the game title occupies the PLAY row; the whole card stays clickable. */
+    fun setPlayButtonVisible(visible: Boolean) {
+        if (playButtonVisible == visible) return
+        playButtonVisible = visible
+        for (index in 0 until container.childCount) {
+            (container.getChildAt(index) as GameAdCardVertical106_188View).setPlayButtonVisible(visible)
+        }
+    }
+
+    private var gameFilter: ((GameSlot) -> Boolean)? = null
+
+    /** Apply before loadSlot to omit individual games from this placement. */
+    fun setGameFilter(filter: (GameSlot) -> Boolean) {
+        gameFilter = filter
+    }
+
     fun setSlotListener(listener: SlotListener?) {
         slotListener = listener
     }
@@ -132,18 +155,20 @@ class ThreeCardsView @JvmOverloads constructor(
 
     private fun loadSlotInternal() {
         val gameSlotId = gameSlot ?: return
-        SlotApi.loadSlots(gameSlotId) { result ->
+        SlotApi.loadDisplaySlots(gameSlotId, longBanner = false, finalOnly = contentListener != null) { result ->
             result.onSuccess { list ->
-                slotList = list
+                slotList = gameFilter?.let { list.filter(it) } ?: list
                 if (slotList.isNotEmpty()) {
                     renderSlots(slotList)
                 } else {
                     Log.d(tagName, "no slot available gameSlot=$gameSlotId")
+                    contentListener?.invoke(ComponentContentState.EMPTY)
                     slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
                 }
                 scheduleReload()
             }.onFailure {
                 Log.e(tagName, "loadSlots failed gameSlot=$gameSlotId error=${it.message}")
+                contentListener?.invoke(ComponentContentState.FAILED)
                 slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlot ?: "")
                 scheduleReload()
             }
@@ -173,7 +198,10 @@ class ThreeCardsView @JvmOverloads constructor(
         scheduleRotate()
     }
 
+    private var renderedPage = 0L
+
     private fun renderPage() {
+        val token = ++renderedPage
         impressionTracker.reset()
         container.removeAllViews()
         currentPagePositions.clear()
@@ -182,6 +210,8 @@ class ThreeCardsView @JvmOverloads constructor(
         val countExposure = showList.firstOrNull()?.provisional != true
         val gap = resources.designPx(12)
 
+        var finished = 0
+        var ready = 0
         showList.forEachIndexed { index, gs ->
             fun handleSlotClick() {
                 if (!ClickGuard.canClick(gs.id.ifEmpty { gs.title })) return
@@ -193,14 +223,23 @@ class ThreeCardsView @JvmOverloads constructor(
             }
 
             val card = GameAdCardVertical106_188View(context)
+            card.setPlayButtonVisible(playButtonVisible)
             card.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 if (index > 0) marginStart = gap
             }
-            card.bind(gs) { handleSlotClick() }
             container.addView(card)
+            card.bind(gs, { success ->
+                if (token == renderedPage) {
+                    finished++
+                    if (success) ready++
+                    if (finished == showList.size) {
+                        contentListener?.invoke(if (ready > 0) ComponentContentState.READY else ComponentContentState.FAILED)
+                    }
+                }
+            }) { handleSlotClick() }
             if (gs.id.isNotBlank()) {
                 currentPagePositions[gs.id] = index + 1
             }
@@ -217,10 +256,7 @@ class ThreeCardsView @JvmOverloads constructor(
         val count = container.childCount
         if (count == 0) return
         val available = width - paddingLeft - paddingRight
-        if (available <= 0) {
-            post { applyCardWidths() }
-            return
-        }
+        if (available <= 0) return // onSizeChanged applies the final widths.
         val gap = resources.designPx(12)
         val totalGap = gap * (count - 1)
         val each = ((available - totalGap) / count).coerceAtLeast(0)
@@ -291,6 +327,7 @@ class ThreeCardsView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        renderedPage++
         super.onDetachedFromWindow()
         handler.removeCallbacks(reloadRunnable)
         handler.removeCallbacks(rotateRunnable)

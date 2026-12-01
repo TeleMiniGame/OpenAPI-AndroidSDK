@@ -14,6 +14,8 @@ class ImpressionTracker(
     private val throttleMs: Long = 200L,
     private val onImpression: (List<String>) -> Unit
 ) {
+    internal var eligible: () -> Boolean = { true }
+    internal var pollWhilePending: Boolean = false
     private data class Item(
         val id: String,
         val view: View,
@@ -50,6 +52,8 @@ class ImpressionTracker(
         }
         mainHandler.removeCallbacks(checkRunnable)
         scheduledAtMs = null
+        // Time spent with tracking stopped must not count as visible dwell time.
+        items.values.forEach { it.visibleSinceMs = null }
     }
 
     fun reset() {
@@ -76,6 +80,11 @@ class ImpressionTracker(
 
         for ((id, item) in items) {
             if (exposed.contains(id)) continue
+            if (!eligible() || transparentAncestor(item.view)) {
+                item.visibleSinceMs = null
+                nextDelayMs = minDelay(nextDelayMs, throttleMs)
+                continue
+            }
             val ratio = visibleRatio(item.view)
             if (ratio >= minVisibleRatio) {
                 val since = item.visibleSinceMs
@@ -90,6 +99,7 @@ class ImpressionTracker(
                 }
             } else {
                 item.visibleSinceMs = null
+                if (pollWhilePending) nextDelayMs = minDelay(nextDelayMs, throttleMs)
             }
         }
 
@@ -116,8 +126,17 @@ class ImpressionTracker(
         return if (current == null) safeCandidate else minOf(current, safeCandidate)
     }
 
+    private fun transparentAncestor(view: View): Boolean {
+        var ancestor: View? = view
+        while (ancestor != null) {
+            if (ancestor.alpha <= 0f) return true
+            ancestor = ancestor.parent as? View
+        }
+        return false
+    }
+
     private fun visibleRatio(view: View): Float {
-        if (!view.isShown) return 0f
+        if (!view.isShown || view.windowVisibility != View.VISIBLE) return 0f
         val w = view.width
         val h = view.height
         if (w <= 0 || h <= 0) return 0f

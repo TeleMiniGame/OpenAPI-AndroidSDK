@@ -3,6 +3,11 @@
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
 <!--    <queries>-->
 <!--        <intent>-->
 <!--            <action android:name="android.intent.action.VIEW" />-->
@@ -10,6 +15,7 @@
 <!--        </intent>-->
 <!--    </queries>-->
     <application>
+        <service android:name="androidx.browser.customtabs.PostMessageService" android:exported="true" />
         <activity
             android:name=".WebActivity"
             android:theme="@style/Theme.AppCompat.Light.NoActionBar"

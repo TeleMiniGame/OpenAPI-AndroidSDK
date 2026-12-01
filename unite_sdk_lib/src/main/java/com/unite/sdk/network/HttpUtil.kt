@@ -20,6 +20,8 @@ object HttpUtil {
         .readTimeout(10, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
         .build()
+    // Component authentication is endpoint-bound; do not forward credentials or trust redirects.
+    private val componentClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
     private val TAG = "mlog"
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -75,6 +77,20 @@ object HttpUtil {
         request("GET", url, params, callback = callback)
     }
 
+    // Published new-component contract: seconds ts and nonempty parameters. Legacy request remains unchanged.
+    internal fun getComponent(url: String, params: Map<String, String>, headers: Map<String, String>?, continuationId: String? = null, callback: (Result<String>) -> Unit) {
+        val clean = params.filterValues { it.isNotEmpty() }
+        // The v4 gameFlow request_id is transmitted but excluded from both signatures.
+        val queryParams = if (continuationId == null) clean else clean + ("request_id" to continuationId)
+        val query = queryParams.entries.joinToString("&") {
+            URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
+        }
+        val request = Request.Builder().url(url + (if ('?' in url) "&" else "?") + query)
+            .apply { applyCommonHeaders(this, clean, headers, (System.currentTimeMillis() / 1000).toString()) }
+            .apply { applyExtraHeaders(this, headers) }.get().build()
+        execute(request, callback, componentClient)
+    }
+
     fun post(url: String, bodyParams: Map<String, Any>, callback: (Result<String>) -> Unit) {
         request("POST", url, bodyParams, callback = callback)
     }
@@ -115,13 +131,14 @@ object HttpUtil {
     private fun applyCommonHeaders(
         builder: Request.Builder,
         params: Map<String, Any>?,
-        extraHeaders: Map<String, String>? = null
+        extraHeaders: Map<String, String>? = null,
+        timestamp: String = System.currentTimeMillis().toString()
     ) {
         val cid = GameSlotSdk.client_id
         val key = GameSlotSdk.secret_key
         if (cid.isEmpty() || key.isEmpty()) return
 
-        val ts = System.currentTimeMillis().toString()
+        val ts = timestamp
         builder.header("ts", ts)
         builder.header("x-md-global-cid", cid)
         builder.header("sign", buildSignV1(ts, params, key))
@@ -172,8 +189,8 @@ object HttpUtil {
         return out.toString()
     }
 
-    private fun execute(request: Request, callback: (Result<String>) -> Unit) {
-        client.newCall(request).enqueue(object : okhttp3.Callback {
+    private fun execute(request: Request, callback: (Result<String>) -> Unit, transport: OkHttpClient = client) {
+        transport.newCall(request).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: IOException) {
                 mainHandler.post { callback(Result.failure(e)) }
             }

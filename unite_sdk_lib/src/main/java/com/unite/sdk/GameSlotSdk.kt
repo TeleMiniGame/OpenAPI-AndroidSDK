@@ -10,8 +10,20 @@ import com.unite.sdk.utils.ImageLoader
 import com.unite.sdk.utils.IpCountry
 import com.unite.sdk.utils.PublicIp
 import java.security.MessageDigest
+import com.unite.sdk.game.GameLauncher
+import com.unite.sdk.game.GameOpenMode
+import com.unite.sdk.history.GameHistory
+import com.unite.sdk.history.GameHistoryProvider
+import com.unite.sdk.history.BrowserGameHistoryProvider
+import com.unite.sdk.history.CctHistoryOptions
 
 object GameSlotSdk {
+    /** Configure before creating component views. Existing hosts show M badges by default. */
+    @JvmStatic
+    fun setMIconEnabled(enabled: Boolean) {
+        com.unite.sdk.slot.MIconPolicy.enabled = enabled
+    }
+
     enum class Environment {
         AUTO,
         DEV,
@@ -90,12 +102,16 @@ object GameSlotSdk {
     }
 
     fun init(context: Context, clientId: String, secretKey: String, appId: String, uid: String, appVersion: String) {
+        val previousHistoryConfiguration = historyConfigurationId()
+        GameLauncher.installHistoryDispatcher()
         this.applicationContext = context.applicationContext
         this.client_id = clientId
         this.secret_key = secretKey
         this.uid = uid
         this.app_id = appId
         this.app_version = appVersion
+        if (previousHistoryConfiguration != historyConfigurationId()) historyConfigurationRevision++
+        if (GameHistory.provider == null) GameHistory.provider = BrowserGameHistoryProvider(applicationContext, cctHistoryOptions)
         Device.init(applicationContext)
         ImageLoader.init(applicationContext)
         PublicIp.refresh()
@@ -127,7 +143,49 @@ object GameSlotSdk {
     }
 
     fun setEnvironment(environment: Environment) {
+        if (this.environment != environment) historyConfigurationRevision++
         this.environment = environment
+    }
+
+    /** Explicit opt-in for new integrations, not automatic customer detection. Defaults to CCT.
+     * Legacy init preserves the current process mode (initially WEB_VIEW), including explicit overrides.
+     * Call setGameOpenMode after this entry point to override its CCT default. Config ABI is unchanged.
+     */
+    fun initForNewIntegration(context: Context, config: GameSlotConfig) {
+        GameLauncher.useNewIntegrationDefaults()
+        init(context, config)
+    }
+
+    fun setGameOpenMode(mode: GameOpenMode) { GameLauncher.setOpenMode(mode) }
+
+    /** Pins the browser across process restarts. Null resets the choice and resolves it on next use.
+     * Browser page storage differs. CCT history requires a validated message channel and website support.
+     */
+    fun setCustomTabsBrowserPackage(packageName: String?) { GameLauncher.setBrowserPackage(packageName) }
+
+    private var cctHistoryOptions: CctHistoryOptions? = null
+    private var historyConfigurationRevision = 0L
+
+    /** Includes credential rotation and API environment; never persisted or logged. */
+    internal fun historyConfigurationId(): String = MessageDigest.getInstance("SHA-256")
+        .digest(com.google.gson.Gson().toJson(listOf(client_id, uid, app_id, secret_key, baseUrl, environment.name, historyConfigurationRevision))
+            .toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+    /** Configures the assumed CCT history protocol and DAL source; does not bypass browser validation. */
+    fun setCctHistoryOptions(options: CctHistoryOptions) {
+        cctHistoryOptions = options
+        val current = GameHistory.provider
+        if (initialized && current is BrowserGameHistoryProvider) {
+            current.close()
+            GameHistory.provider = BrowserGameHistoryProvider(applicationContext, options)
+        }
+    }
+
+    /** Null restores the default browser history reader after init. Explicit providers survive init calls. */
+    fun setGameHistoryProvider(provider: GameHistoryProvider?) {
+        (GameHistory.provider as? BrowserGameHistoryProvider)?.close()
+        GameLauncher.installHistoryDispatcher()
+        GameHistory.provider = provider ?: if (initialized) BrowserGameHistoryProvider(applicationContext, cctHistoryOptions) else null
     }
 
     /**
@@ -147,6 +205,7 @@ object GameSlotSdk {
     }
 
     fun setServerBaseUrl(url: String) {
+        if (baseUrl != url) historyConfigurationRevision++
         baseUrl = url
     }
 

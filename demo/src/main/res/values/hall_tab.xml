@@ -1,0 +1,4 @@
+<resources>
+    <string name="hall_tab_load_failed">The game center could not be loaded.</string>
+    <string name="hall_tab_retry">Retry</string>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="unite_my_games">My Games</string>
+    <string name="unite_history_unavailable">暂时无法读取游戏历史</string>
+</resources>

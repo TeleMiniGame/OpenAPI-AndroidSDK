@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/main_tabs_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/home_background" android:orientation="vertical">
+    <androidx.fragment.app.FragmentContainerView
+        android:id="@+id/main_page"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+    <View android:layout_width="match_parent" android:layout_height="1dp"
+        android:background="#DFE5E1" android:importantForAccessibility="no" />
+    <RadioGroup android:id="@+id/main_navigation"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layoutDirection="ltr" android:orientation="horizontal">
+        <RadioButton android:id="@+id/native_tab" style="@style/HomeNavigationTab"
+            android:drawableTop="@drawable/ic_native_tab" android:text="@string/native_components_tab" />
+        <RadioButton android:id="@+id/hall_tab" style="@style/HomeNavigationTab"
+            android:drawableTop="@drawable/ic_hall_tab" android:text="@string/game_hall_tab" />
+    </RadioGroup>
+</LinearLayout>

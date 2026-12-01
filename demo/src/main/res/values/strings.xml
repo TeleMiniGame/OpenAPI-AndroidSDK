@@ -1,3 +1,14 @@
 <resources>
-    <string name="app_name">Demo</string>
+    <string name="app_name">Game Center</string>
+    <string name="games_title">Games</string>
+    <string name="configuration_needed">Configure your merchant credentials to load games.</string>
+    <string name="recent_games">Recently played</string>
+    <string name="games_to_try">Games to try</string>
+    <string name="recommended">Recommended</string>
+    <string name="for_you" translatable="false">For You</string>
+    <string name="just_added">New games</string>
+    <string name="game_spotlight">Game spotlight</string>
+    <string name="explore">Explore</string>
+    <string name="game_center">Game center</string>
+    <string name="open_recent_games">Open recently played games</string>
 </resources>

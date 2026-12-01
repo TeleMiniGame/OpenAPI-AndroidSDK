@@ -1,5 +1,6 @@
 package com.unite.sdk.view.cards
 
+import com.unite.sdk.slot.MIconPolicy
 import android.content.Context
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -127,11 +128,33 @@ class GameAdCardVertical106_188View(context: Context) : AspectRatioFrameLayout(c
             marginEnd = 0
         }
         cornerBadge.setImageResource(R.drawable.ic_badge_m)
+        if (!MIconPolicy.enabled) cornerBadge.visibility = GONE
         cornerBadge.elevation = resources.designPx(4).toFloat()
         addView(cornerBadge)
     }
 
-    fun bind(gs: GameSlot, onClick: () -> Unit) {
+    internal fun setPlayButtonVisible(visible: Boolean) {
+        if ((playButton.visibility == VISIBLE) == visible) return
+        playButton.visibility = if (visible) VISIBLE else GONE
+        val params = titleView.layoutParams as LinearLayout.LayoutParams
+        if (visible) {
+            bar.gravity = Gravity.TOP or Gravity.START
+            params.height = 0
+            params.weight = 1f
+        } else {
+            // Keep the independent scrim in place. Only the two foreground controls change.
+            bar.touchDelegate = null
+            bar.gravity = Gravity.BOTTOM or Gravity.START
+            val font = titleView.paint.fontMetricsInt
+            params.height = maxOf(playButton.layoutParams.height, font.bottom - font.top)
+            params.weight = 0f
+        }
+        titleView.layoutParams = params
+    }
+
+    fun bind(gs: GameSlot, onClick: () -> Unit) = bind(gs, {}, onClick)
+
+    internal fun bind(gs: GameSlot, imageFinished: (Boolean) -> Unit, onClick: () -> Unit) {
         setOnClickListener { onClick() }
         playButton.setOnClickListener { onClick() }
 
@@ -140,10 +163,11 @@ class GameAdCardVertical106_188View(context: Context) : AspectRatioFrameLayout(c
         val imgUrl = if (gs.flash.isNotEmpty()) gs.flash else gs.image
         if (imgUrl.isNotEmpty()) {
             val candidates = listOf(gs.flash, gs.banner, gs.image)
-            ImageLoader.loadWithFallback(candidates, imageView)
+            ImageLoader.loadWithFallback(candidates, imageView, { imageFinished(true) }, { imageFinished(false) })
             scrimOverlay.visibility = VISIBLE
         } else {
             scrimOverlay.visibility = GONE
+            imageFinished(false)
         }
 
         val badgeIcon = gs.badgeIcon

@@ -1,0 +1,89 @@
+{
+  "code": 200,
+  "data": {
+    "channel_rule_version": 0,
+    "detail_fields": [],
+    "hall_url": "",
+    "items": [
+      {
+        "detail": {
+          "banner": "https://res.minigame.work:9443/gc-assets-stage/game-00/original.png?old=signature",
+          "banner_variants": [
+            {
+              "height": 90,
+              "url": "https://res.minigame.work:9443/gc-assets-stage/game-00/game-00_720x90.png?x-oss-process=image/watermark,image_MC9tZ19jb3JuZXIucG5nP3gtb3NzLXByb2Nlc3M9aW1hZ2UvcmVzaXplLFBfMzI,g_se,x_0,y_0",
+              "width": 720
+            },
+            {
+              "height": 90,
+              "url": "https://res.minigame.work:9443/gc-assets-stage/game-00/game-00_746x90.png?x-oss-process=image/watermark,image_MC9tZ19jb3JuZXIucG5nP3gtb3NzLXByb2Nlc3M9aW1hZ2UvcmVzaXplLFBfMzM,g_se,x_0,y_0",
+              "width": 746
+            },
+            {
+              "height": 200,
+              "url": "https://res.minigame.work:9443/gc-assets-stage/game-00/game-00_750x200.png?x-oss-process=image/watermark,image_MC9tZ19jb3JuZXIucG5nP3gtb3NzLXByb2Nlc3M9aW1hZ2UvcmVzaXplLFBfMTU,g_se,x_0,y_0",
+              "width": 750
+            }
+          ],
+          "big_icon": "",
+          "categories": [],
+          "categories_i18n": [],
+          "description": "",
+          "flash": "",
+          "how_to_play": "",
+          "icon": "icon.png",
+          "lockscreen": [],
+          "m_icon": "https://res.minigame.vip/gc-assets/0/mg_corner.png",
+          "name": "game-00",
+          "orientation": "vertical",
+          "small_icon": "",
+          "video": ""
+        },
+        "id": "game-00",
+        "link": "https://site.example/en/game/game-00/play/m?slot_id=S1#request_id=92efe7bb4aae37a0e3bafe5c38125744"
+      },
+      {
+        "detail": {
+          "banner": "https://static.minigame.com/gc-assets/game-01/original.png",
+          "banner_variants": [
+            {
+              "height": 90,
+              "url": "https://static.minigame.com/gc-assets/game-01/game-01_720x90.png?x-oss-process=image/watermark,image_MC9tZ19jb3JuZXIucG5nP3gtb3NzLXByb2Nlc3M9aW1hZ2UvcmVzaXplLFBfMzI,g_se,x_0,y_0",
+              "width": 720
+            },
+            {
+              "height": 90,
+              "url": "https://static.minigame.com/gc-assets/game-01/game-01_746x90.png?x-oss-process=image/watermark,image_MC9tZ19jb3JuZXIucG5nP3gtb3NzLXByb2Nlc3M9aW1hZ2UvcmVzaXplLFBfMzM,g_se,x_0,y_0",
+              "width": 746
+            },
+            {
+              "height": 200,
+              "url": "https://static.minigame.com/gc-assets/game-01/game-01_750x200.png?x-oss-process=image/watermark,image_MC9tZ19jb3JuZXIucG5nP3gtb3NzLXByb2Nlc3M9aW1hZ2UvcmVzaXplLFBfMTU,g_se,x_0,y_0",
+              "width": 750
+            }
+          ],
+          "big_icon": "",
+          "categories": [],
+          "categories_i18n": [],
+          "description": "",
+          "flash": "",
+          "how_to_play": "",
+          "icon": "icon.png",
+          "lockscreen": [],
+          "m_icon": "https://res.minigame.vip/gc-assets/0/mg_corner.png",
+          "name": "game-01",
+          "orientation": "vertical",
+          "small_icon": "",
+          "video": ""
+        },
+        "id": "game-01",
+        "link": "https://site.example/en/game/game-01/play/m?slot_id=S1#request_id=92efe7bb4aae37a0e3bafe5c38125744"
+      }
+    ],
+    "m_icon_mode": "composited",
+    "request_id": "92efe7bb4aae37a0e3bafe5c38125744",
+    "total": 2
+  },
+  "message": "success",
+  "ts": 1794977003
+}

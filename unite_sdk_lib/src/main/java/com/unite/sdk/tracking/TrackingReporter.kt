@@ -10,6 +10,9 @@ import com.unite.sdk.network.EventApi
 import com.unite.sdk.utils.Device
 import com.unite.sdk.utils.ExposureStore
 
+internal fun longBannerEventParams(game: GameSlot, slotId: String): Map<String, Any> =
+    mapOf("slot_id" to slotId, "session_id" to game.requestId)
+
 object TrackingReporter {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var flushScheduledAtMs: Long? = null
@@ -21,6 +24,23 @@ object TrackingReporter {
 
     fun reportImpression(gs: GameSlot) {
         reportImpression(listOf(gs.id), 1)
+    }
+
+    // LongBannerView deduplicates by game within this display, independently of the legacy global TTL.
+    fun reportLongBannerImpression(gs: GameSlot, slotId: String) {
+        if (gs.provisional || gs.id.isBlank() || gs.requestId.isBlank() || slotId.isBlank()) return
+        reportContentEvent("show", listOf(gs.id), 1, extraParams = longBannerEventParams(gs, slotId))
+    }
+
+    internal fun reportGameFlowEvent(event: String, game: GameSlot, slotId: String, position: Int) {
+        if (game.provisional || game.requestId.isBlank() || position < 1 || slotId.isBlank()) return
+        val attribution = mapOf("slot_id" to slotId, "session_id" to game.requestId, "position" to position.toString())
+        reportContentEvent(event, listOf(game.id), 1, extraParams = attribution)
+    }
+
+    fun reportLongBannerClick(gs: GameSlot, slotId: String) {
+        if (gs.id.isBlank() || gs.requestId.isBlank() || slotId.isBlank()) return
+        reportContentEvent("click", listOf(gs.id), 1, extraParams = longBannerEventParams(gs, slotId))
     }
 
     fun reportImpression(

@@ -15,9 +15,15 @@ import android.widget.ProgressBar
 import androidx.appcompat.app.AppCompatActivity
 import com.unite.sdk.game.GameLauncher
 
-class WebActivity : AppCompatActivity() {
+open class WebActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
+    protected lateinit var webView: WebView
+        private set
+    protected val launchUrl get() = intent.getStringExtra("URL").orEmpty()
+    protected val gameId get() = intent.getStringExtra("GAME_ID").orEmpty()
+    protected val gameTitle get() = intent.getStringExtra("GAME_TITLE").orEmpty()
+    protected val gameIcon get() = intent.getStringExtra("GAME_ICON").orEmpty()
+    private var callbacks: GameLauncher.GameCallbacks? = null
     private lateinit var loading: ProgressBar
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -30,7 +36,8 @@ class WebActivity : AppCompatActivity() {
         window.statusBarColor = Color.BLACK
         setContentView(R.layout.activity_web)
 
-        val url = intent.getStringExtra("URL") ?: ""
+        val url = launchUrl
+        callbacks = GameLauncher.takeCallbacks(intent)
         // 只放行 http(s)：游戏 URL 由服务端下发，锁住 file:// 等本地协议，防私有文件读取
         if (!url.startsWith("http://", ignoreCase = true) &&
             !url.startsWith("https://", ignoreCase = true)
@@ -73,7 +80,7 @@ class WebActivity : AppCompatActivity() {
         }
         loading.visibility = View.VISIBLE
         webView.loadUrl(url)
-        GameLauncher.notifyGameStart()
+        callbacks?.let { it.listener.onGameStart(it.slot) }
 
         findViewById<ImageButton>(R.id.btn_bar_back).setOnClickListener { onBackPressed() }
         findViewById<ImageButton>(R.id.btn_bar_reload).setOnClickListener {
@@ -102,11 +109,12 @@ class WebActivity : AppCompatActivity() {
             webView.stopLoading()
             webView.destroy()
         }
-        GameLauncher.notifyGameClose()
+        callbacks?.let { it.listener.onGameClose(it.slot) }
         super.onDestroy()
     }
 
     override fun onBackPressed() {
-        if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
+        if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else onExitRequested()
     }
+    protected open fun onExitRequested() { super.onBackPressed() }
 }
