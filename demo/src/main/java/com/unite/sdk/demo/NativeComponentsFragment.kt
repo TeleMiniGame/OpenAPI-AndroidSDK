@@ -55,6 +55,7 @@ class NativeComponentsFragment : Fragment() {
                 return !horizontal && super.onInterceptTouchEvent(event)
             }
         }
+        com.unite.sdk.tracking.ImpressionPage.forOwner(this).bindTo(swipe)
         swipe.setColorSchemeColors(requireContext().getColor(R.color.home_text))
         swipe.setOnChildScrollUpCallback { _, _ -> scroll.canScrollVertically(-1) }
         swipe.addView(scroll)

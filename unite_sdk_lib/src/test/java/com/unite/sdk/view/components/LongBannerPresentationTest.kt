@@ -77,10 +77,13 @@ class LongBannerPresentationTest {
     @Test
     fun missingSpecSkipsGameAndAllFailuresAreBounded() {
         val m = LongBannerPresentation()
-        m.accept(m.begin("s"), listOf(game("a", true), game("b")))
+        m.accept(m.begin("s"), listOf(game("a", true), game("b"), game("c", true), game("d")))
         val b = m.next()!!
         assertEquals("b", b.game.id)
         m.failed(b)
+        val d = m.next()!!
+        assertEquals("d", d.game.id)
+        m.failed(d)
         assertNull(m.next())
         assertNull(m.click())
         m.accept(m.begin("s"), emptyList())

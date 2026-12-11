@@ -10,7 +10,7 @@
 cp demo/customer.properties.example ../customer-demo.properties
 ```
 
-在副本中填写同一商户的 ID、Key 和九个游戏位，再执行：
+在副本中填写同一商户的 ID、Key 和九个组件，再执行：
 
 ```bash
 export UNITE_PRIVATE_PROPERTIES="../customer-demo.properties"
@@ -46,9 +46,9 @@ bash build_demo.sh
 | `UNITE_EXIT_RECOMMENDATION_SLOT_ID` | 可选，配置获准用于退弹推荐的 threeCards 位 |
 | `UNITE_EXIT_AD_SLOT_ID` | 可选，配置获准用于退弹广告的 longBanner 位。缺少适用配置时留空 |
 
-使用九个标准组件时，每类填写同一商户分配的一个游戏位，保持原始大小写。原生组件页省略未配置的游戏位。底部 Game Center 导航使用独立的大厅游戏位，HallFragment 通过 SDK 的 GameCenterEntry 获取商户大厅地址，再用 WebView 展示。
+使用九个标准组件时，每类填写同一商户分配的一个组件，保持原始大小写。原生组件页省略未配置的组件。底部 Game Center 导航使用独立的大厅组件，HallFragment 通过 SDK 的 GameCenterEntry 获取商户大厅地址，再用 WebView 展示。
 
-| 组件 | 示例使用的 SDK 接口 | 游戏位字段 |
+| 组件 | 示例使用的 SDK 接口 | 组件字段 |
 |---|---|---|
 | bigCard | `BigCardView` | `UNITE_BIG_CARD_SLOT_ID` |
 | threeCards | `ThreeCardsView` | `UNITE_THREE_CARDS_SLOT_ID` |
@@ -88,7 +88,7 @@ history.loadSlot(historySlotId)
 
 ### 首页加载与刷新
 
-游戏位均已配置时，原生组件页从上到下依次为 historyGames、bigVideo、threeCards、第一组 gameFlow、longBanner、newGames、bigCard、第二组 gameFlow 和 randomGames。确认历史为空时，示例收起历史区块。首次加载时各区独立显示扫光，标准组件的素材可展示后在原位交叉淡入。在首页顶部下拉可刷新配置的游戏位，刷新期间保留已显示的内容。
+组件均已配置时，原生组件页从上到下依次为 historyGames、bigVideo、threeCards、第一组 gameFlow、longBanner、newGames、bigCard、第二组 gameFlow 和 randomGames。确认历史为空时，示例收起历史区块。首次加载时各区独立显示扫光，标准组件的素材可展示后在原位交叉淡入。在首页顶部下拉可刷新配置的组件，刷新期间保留已显示的内容。
 
 需要在自己的宿主中为普通组件展示骨架时，可在加载前注册 `HomeContentSource.setContentStateListener`。回调的 `READY` 表示组件可展示，`EMPTY` 表示未填充，`FAILED` 表示请求或素材加载失败。继续使用标准 View 处理曝光和点击。
 
@@ -96,7 +96,7 @@ history.loadSlot(historySlotId)
 
 ### 游戏历史入口
 
-`HistoryGamesView` 从可信组件响应的 `hall_url` 确定网页存储来源，用当前 WebView 的记录读取标准游戏位数据。示例将整个“最近玩过 ›”标题作为历史页入口，缩略图沿用 `GameSlot.icon`。用户点击缩略图进入对应游戏。
+`HistoryGamesView` 从可信组件响应的 `hall_url` 确定网页存储来源，用当前 WebView 的记录读取标准组件数据。示例将整个“最近玩过 ›”标题作为历史页入口，缩略图沿用 `GameSlot.icon`。用户点击缩略图进入对应游戏。
 
 标准 My Games 入口选定历史页时，与示例标题共用 SDK 的跳转规则。SDK 读取当前商户可信响应的完整 `history_url`。当路径恰为 `/{lang}/recetlyplayed`（可带末尾斜杠），且语言为 `zh、vi、ar、ja、ko、id、th、tr` 之一时，SDK 仅将该路径段替换为 `en`。例如，`https://games.example:8443/ja/recetlyplayed/?source=history#recent` 会打开 `https://games.example:8443/en/recetlyplayed/?source=history#recent`。其他语言、自定义路径、查询参数和片段均原样保留。自有域名也适用，接入方无需设置商户域名或编写点击转换逻辑。
 
@@ -106,7 +106,7 @@ history.loadSlot(historySlotId)
 
 ### gameFlow 九宫格
 
-两个九宫格共用 `UNITE_GAME_FLOW_SLOT_ID`。数据充足时第一组展示前九款，第二组展示其后九款。两组共享一次分页会话，按游戏 ID 去重，在各自的三列网格中展示游戏位返回的标准方图。库存不足时按实际数量分配，第二组为空时收起整个区块。
+两个九宫格共用 `UNITE_GAME_FLOW_SLOT_ID`。数据充足时第一组展示前九款，第二组展示其后九款。两组共享一次分页会话，按游戏 ID 去重，在各自的三列网格中展示组件返回的标准方图。库存不足时按实际数量分配，第二组为空时收起整个区块。
 
 将两个 View 挂载到各自的位置后，在第一个 View 上启动一次配对加载：
 
@@ -136,4 +136,12 @@ first.loadSlot(gameFlowSlotId, second)
 
 **返回与推荐**　游戏页优先执行 WebView 的网页回退。真正离开时，竖屏显示底部退弹，横屏显示居中卡片。可选择继续玩，保留当前 WebView 状态，或返回首页。推荐区使用 threeCards 位，逐项排除当前游戏，点击任一卡片可打开对应游戏。下方 Banner 独立使用 longBanner 位。没有合适推荐或广告无填充时，仅收起对应区域。继续玩与返回首页始终可用。
 
-使用自己的设备验收时，可从首页进入两款不同游戏，分别打开系统分享面板检查名称与链接，再确认固定其中一款，结束进程后从桌面图标进入同一款游戏。回到首页后检查最近游玩的缩略图与标题入口。若商户游戏位无填充或设备无法连接素材服务，需结合该游戏位配置和网络分别核对。
+使用自己的设备验收时，可从首页进入两款不同游戏，分别打开系统分享面板检查名称与链接，再确认固定其中一款，结束进程后从桌面图标进入同一款游戏。回到首页后检查最近游玩的缩略图与标题入口。若商户组件无填充或设备无法连接素材服务，需结合该组件配置和网络分别核对。
+
+### 升级到 SDK 1.1.2
+
+新游只绑定服务端排序的前两款。随机和历史保留原展示范围，长横幅按服务端顺序寻找匹配规格的可用素材。GameFlow 默认页长仍为 10；单网格可调用 `first.loadSlot(slotId, 50)`，配对网格可调用 `first.loadSlot(slotId, second, 50)`。页长取值 1–50，两组展示上限合计 18 款。
+
+大厅 Fragment 每次进入都核验入口。距成功取址满 24 小时，或商户、配置、组件不匹配时，重新向 API 取址。网页失败后的重试强制取址，返回完整新链接再加载。
+
+首页 Fragment 在根 View 上绑定 `ImpressionPage.forOwner(this)`。返回原页、刷新、旋转均沿用原周期；退出后新建页面才开始新周期。每个组件中的同款游戏连续 800 毫秒至少 50% 可见后记一次，3 分钟为普通曝光批量发送窗口。客户升级步骤见[兼容性升级说明](../docs/upgrade-1.1.2.md)。

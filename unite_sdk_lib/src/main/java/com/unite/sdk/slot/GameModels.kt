@@ -15,10 +15,10 @@ data class GameListData(
     @SerializedName("total") val total: Int?,
     @SerializedName("request_id") val requestId: String?,
     @SerializedName("items") val items: List<GameItem>?,
-    // 大厅游戏位（slot_type=gameCenter）下发的游戏中心域名。大厅位：hall_url 非空且 items 为空；
+    // 大厅组件（slot_type=gameCenter）下发的游戏中心域名。大厅位：hall_url 非空且 items 为空；
     // 普通位：服务端 EmitUnpopulated=true 也会带空串 —— 判定只能用「非空 ⇒ 大厅位」，不能看字段是否存在。
     @SerializedName("hall_url") val hallUrl: String? = null,
-    // M 标接入模式（data 级，对整个游戏位生效）。composited = 服务端已用 OSS 把角标烤进图片素材，
+    // M 标接入模式（data 级，对整个组件生效）。composited = 服务端已用 OSS 把角标烤进图片素材，
     // 端上不得再叠（否则双重 M 标）；overlay/缺省 = 图片素材不含角标，维持端上叠加。
     @SerializedName(value = "m_icon_mode", alternate = ["mIconMode"]) val mIconMode: String? = null,
 )

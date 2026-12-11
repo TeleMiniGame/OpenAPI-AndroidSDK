@@ -53,7 +53,7 @@ class LongBannerView @JvmOverloads constructor(
     }
     private val tracker = ImpressionTracker(this) {
         if (identity == ComponentApi.identity() && isShown && alpha > 0f) {
-            model.exposure()?.let { snapshot ->
+            model.exposure(com.unite.sdk.tracking.ImpressionPage.of(this))?.let { snapshot ->
                 runCatching { TrackingReporter.reportLongBannerImpression(snapshot.game, snapshot.slotId) }
                 runCatching { listener?.onSlotShow(snapshot.game, snapshot.slotId) }
             }
@@ -167,7 +167,7 @@ class LongBannerView @JvmOverloads constructor(
                     }
                 }
                 requestLayout()
-                if (!ticket.game.provisional) { tracker.track(ticket.game.id, image); tracker.schedule() }
+                if (!ticket.game.provisional) { tracker.track(ticket.game.id, image, slot); tracker.schedule() }
                 contentListener?.invoke(ComponentContentState.READY)
                 runCatching { listener?.onSlotLoaded(ticket.game, slot) }
             }

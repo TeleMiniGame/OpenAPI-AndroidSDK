@@ -63,7 +63,7 @@ object GameSlotSdk {
     internal var personalizedEnabled: Boolean = true
 
     internal var sessionId: String = ""
-    // 曝光批量上报的聚合窗口 / 去重 TTL，默认 3 分钟（可用 setImpressionTtlMillis 覆盖）。
+    // 普通曝光批量发送窗口，默认 3 分钟（可用 setImpressionTtlMillis 覆盖）。
     internal var impressionTtlMs: Long = 3 * 60 * 1000L
     // 广告缓存新鲜期（命中直接用，不发请求）；过期后进入 stale 兜底窗（先渲染缓存、后台刷新）。
     internal var adCacheTtlMs: Long = 5 * 1000L
@@ -112,6 +112,7 @@ object GameSlotSdk {
         this.app_version = appVersion
         if (previousHistoryConfiguration != historyConfigurationId()) historyConfigurationRevision++
         if (GameHistory.provider == null) GameHistory.provider = BrowserGameHistoryProvider(applicationContext, cctHistoryOptions)
+        com.unite.sdk.tracking.ImpressionPage.install(applicationContext)
         Device.init(applicationContext)
         ImageLoader.init(applicationContext)
         PublicIp.refresh()

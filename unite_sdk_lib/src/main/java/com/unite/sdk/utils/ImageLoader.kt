@@ -3,6 +3,8 @@ package com.unite.sdk.utils
 import android.content.Context
 import android.util.Log
 import android.widget.ImageView
+import android.graphics.drawable.Drawable
+import coil.target.ImageViewTarget
 import android.graphics.drawable.BitmapDrawable
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
@@ -64,7 +66,14 @@ object ImageLoader {
         loadFallbackChain(candidates, 0, target, onSuccess, onAllFailed)
     }
 
-    private fun loadFallbackChain(urls: List<String>, index: Int, target: ImageView, onSuccess: (() -> Unit)?, onAllFailed: (() -> Unit)?) {
+    internal fun loadDisplayCover(urls: List<String>, target: ImageView, isCurrent: () -> Boolean,
+                                  onSuccess: () -> Unit, onAllFailed: () -> Unit) {
+        loadFallbackChain(urls.filter { it.isNotBlank() }, 0, target, onSuccess, onAllFailed, isCurrent)
+    }
+
+    private fun loadFallbackChain(urls: List<String>, index: Int, target: ImageView, onSuccess: (() -> Unit)?,
+                                  onAllFailed: (() -> Unit)?, isCurrent: (() -> Boolean)? = null) {
+        if (isCurrent?.invoke() == false) return
         if (index >= urls.size) {
             onAllFailed?.invoke()
             return
@@ -86,12 +95,17 @@ object ImageLoader {
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
             .crossfade(150)
-            .target(target)
+            .target(if (isCurrent == null) ImageViewTarget(target) else object : ImageViewTarget(target) {
+                // Keep the previous card and its attribution until a current cover is ready.
+                override var drawable: Drawable?
+                    get() = super.drawable
+                    set(value) { if (value != null && isCurrent()) super.drawable = value }
+            })
             .listener(
-                onSuccess = { _, _ -> onSuccess?.invoke() },
+                onSuccess = { _, _ -> if (isCurrent?.invoke() != false) onSuccess?.invoke() },
                 onError = { _, result ->
                     Log.d(TAG, "ImageLoader: fallback[$index] failed url=$url err=${result.throwable.message}")
-                    loadFallbackChain(urls, index + 1, target, onSuccess, onAllFailed)
+                    loadFallbackChain(urls, index + 1, target, onSuccess, onAllFailed, isCurrent)
                 }
             )
             .build()

@@ -4,7 +4,7 @@ plugins {
 }
 
 val aarName = (project.findProperty("UNITE_SDK_AAR_NAME") as String?) ?: "unite-sdk"
-val aarVersion = (project.findProperty("UNITE_SDK_AAR_VERSION") as String?) ?: "1.1.0"
+val aarVersion = (project.findProperty("UNITE_SDK_AAR_VERSION") as String?) ?: "1.1.2"
 
 base {
     archivesName.set(aarName)
@@ -20,6 +20,7 @@ android {
 
     defaultConfig {
         minSdk = 21
+        buildConfigField("String", "SDK_VERSION", "\"$aarVersion\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")

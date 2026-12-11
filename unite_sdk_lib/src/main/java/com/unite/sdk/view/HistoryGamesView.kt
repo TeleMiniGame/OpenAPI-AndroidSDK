@@ -175,12 +175,12 @@ class HistoryGamesView @JvmOverloads constructor(context: Context, attrs: Attrib
         ComponentApi.load(slot,ComponentType.HISTORY_GAMES,batches[index].joinToString(",")) { result ->
             if (token != generation || scope != GameLauncher.historyDataScope(context,initial.hallUrl)) return@load
             result.onFailure { fail(token,it.message.orEmpty()) }.onSuccess { page ->
-                val checked=runCatching {
-                    require(GameLauncher.historyDataScope(context,page.hallUrl)==scope) { "History origin changed" }
-                    HistoryRefreshPlan.missing(batches[index],page.items.map { it.game.id },true)
+                if (GameLauncher.historyDataScope(context,page.hallUrl) != scope) {
+                    fail(token,"History origin changed")
+                    return@onSuccess
                 }
-                if (checked.isFailure) { fail(token,checked.exceptionOrNull()?.message.orEmpty()); return@onSuccess }
-                found += page.items
+                val requested = batches[index].toHashSet()
+                found += page.items.filter { it.game.id in requested }
                 if (index+1 < batches.size) queryBatches(slot,scope,initial,batches,index+1,found,token,prune,snapshotToken)
                 else {
                     // Keep local history's order even when its contents span multiple API batches.
@@ -264,7 +264,7 @@ class HistoryGamesView @JvmOverloads constructor(context: Context, attrs: Attrib
             if(asset.isNotBlank()) ImageLoader.loadWithFallback(listOf(asset),image,{
                 if(renderToken==renderGeneration && token == generation && scopeIsCurrent()) {
                     present()
-                    imageReady=true; frame.isClickable=true; tracker.track(gs.id,frame); tracker.schedule()
+                    imageReady=true; frame.isClickable=true; tracker.track(gs.id,frame, slotId); tracker.schedule()
                     if (!contentReported && token == generation) {
                         contentReported = true
                         stateListener?.invoke(HistoryState.CONTENT)

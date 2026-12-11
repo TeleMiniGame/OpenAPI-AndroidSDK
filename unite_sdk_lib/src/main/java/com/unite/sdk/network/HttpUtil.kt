@@ -24,7 +24,7 @@ object HttpUtil {
     private val componentClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
     private val TAG = "mlog"
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
     fun request(
@@ -36,27 +36,7 @@ object HttpUtil {
     ) {
         val upperMethod = method.uppercase()
         if (upperMethod == "GET") {
-            val fullUrl = if (params != null && params.isNotEmpty()) {
-                val sb = StringBuilder(url)
-                if (!url.contains("?")) sb.append("?") else sb.append("&")
-                params.entries.forEachIndexed { index, entry ->
-                    if (index > 0) sb.append("&")
-                    sb.append(URLEncoder.encode(entry.key, "UTF-8"))
-                    sb.append("=")
-                    sb.append(URLEncoder.encode(entry.value.toString(), "UTF-8"))
-                }
-                sb.toString()
-            } else {
-                url
-            }
-            Log.d(TAG, fullUrl)
-            val request = Request.Builder()
-                .url(fullUrl)
-                .apply { applyCommonHeaders(this, params, extraHeaders) }
-                .apply { applyExtraHeaders(this, extraHeaders) }
-                .get()
-                .build()
-            execute(request, callback)
+            execute(getRequest(url, params, extraHeaders), callback)
         } else if (upperMethod == "POST") {
             val json = if (params != null) JSONObject(params).toString() else "{}"
             val body = json.toRequestBody(JSON_TYPE)
@@ -73,22 +53,47 @@ object HttpUtil {
         }
     }
 
+    private fun getRequest(url: String, params: Map<String, Any>?, headers: Map<String, String>?): Request {
+        val query = params.orEmpty().entries.joinToString("&") {
+            URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value.toString(), "UTF-8")
+        }
+        val fullUrl = if (query.isEmpty()) url else url + (if ('?' in url) "&" else "?") + query
+        return Request.Builder().url(fullUrl)
+            .apply { applyCommonHeaders(this, params, headers) }
+            .apply { applyExtraHeaders(this, headers) }.get().build()
+    }
+
+    internal data class ReceivedBody(val body: String, val receivedAt: Long)
+
+    internal fun getWithReceiptTime(url: String, params: Map<String, String>, headers: Map<String, String>?,
+                                    callback: (Result<ReceivedBody>) -> Unit) {
+        executeTimed(getRequest(url, params, headers), componentClient, callback)
+    }
+
     fun get(url: String, params: Map<String, Any>? = null, callback: (Result<String>) -> Unit) {
         request("GET", url, params, callback = callback)
     }
 
     // Published new-component contract: seconds ts and nonempty parameters. Legacy request remains unchanged.
     internal fun getComponent(url: String, params: Map<String, String>, headers: Map<String, String>?, continuationId: String? = null, callback: (Result<String>) -> Unit) {
+        val request = componentRequest(url, params, headers, continuationId,
+            (System.currentTimeMillis() / 1000).toString(), GameSlotSdk.client_id, GameSlotSdk.secret_key)
+        execute(request, callback, componentClient)
+    }
+
+    internal fun componentRequest(
+        url: String, params: Map<String, String>, headers: Map<String, String>?, continuationId: String?,
+        timestamp: String, clientId: String, secret: String
+    ): Request {
         val clean = params.filterValues { it.isNotEmpty() }
         // The v4 gameFlow request_id is transmitted but excluded from both signatures.
         val queryParams = if (continuationId == null) clean else clean + ("request_id" to continuationId)
         val query = queryParams.entries.joinToString("&") {
             URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
         }
-        val request = Request.Builder().url(url + (if ('?' in url) "&" else "?") + query)
-            .apply { applyCommonHeaders(this, clean, headers, (System.currentTimeMillis() / 1000).toString()) }
+        return Request.Builder().url(url + (if ('?' in url) "&" else "?") + query)
+            .apply { applyCommonHeaders(this, clean, headers, timestamp, clientId, secret) }
             .apply { applyExtraHeaders(this, headers) }.get().build()
-        execute(request, callback, componentClient)
     }
 
     fun post(url: String, bodyParams: Map<String, Any>, callback: (Result<String>) -> Unit) {
@@ -132,10 +137,10 @@ object HttpUtil {
         builder: Request.Builder,
         params: Map<String, Any>?,
         extraHeaders: Map<String, String>? = null,
-        timestamp: String = System.currentTimeMillis().toString()
+        timestamp: String = System.currentTimeMillis().toString(),
+        cid: String = GameSlotSdk.client_id,
+        key: String = GameSlotSdk.secret_key
     ) {
-        val cid = GameSlotSdk.client_id
-        val key = GameSlotSdk.secret_key
         if (cid.isEmpty() || key.isEmpty()) return
 
         val ts = timestamp
@@ -190,6 +195,10 @@ object HttpUtil {
     }
 
     private fun execute(request: Request, callback: (Result<String>) -> Unit, transport: OkHttpClient = client) {
+        executeTimed(request, transport) { result -> callback(result.map { it.body }) }
+    }
+
+    private fun executeTimed(request: Request, transport: OkHttpClient, callback: (Result<ReceivedBody>) -> Unit) {
         transport.newCall(request).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: IOException) {
                 mainHandler.post { callback(Result.failure(e)) }
@@ -203,7 +212,8 @@ object HttpUtil {
                         return
                     }
                     val data = it.body?.string().orEmpty()
-                    mainHandler.post { callback(Result.success(data)) }
+                    val received = ReceivedBody(data, it.receivedResponseAtMillis)
+                    mainHandler.post { callback(Result.success(received)) }
                 }
             }
         })

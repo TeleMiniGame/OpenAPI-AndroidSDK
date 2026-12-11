@@ -44,6 +44,9 @@ class BigCardView @JvmOverloads constructor(
     }
 
     private var gameSlot: String? = null
+    private var displayedSlot: String? = null
+    private var requestVersion = 0L
+    private var coverVersion = 0L
 
     // 布局里 app:slotId 的值；attach 时若尚未 loadSlot 则自动加载（零代码接入）。
     private var pendingSlotId: String? = attrs?.let {
@@ -81,7 +84,7 @@ class BigCardView @JvmOverloads constructor(
         minVisibleMs = 800L,
         throttleMs = 200L
     ) { ids ->
-        val slotIds = gameSlot
+        val slotIds = displayedSlot
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?.let { slot -> ids.associateWith { slot } }
@@ -266,7 +269,6 @@ class BigCardView @JvmOverloads constructor(
         setOnClickListener {
             handleClick()
         }
-        impressionTracker.start()
     }
 
     fun setSlotListener(listener: SlotListener?) {
@@ -275,6 +277,7 @@ class BigCardView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        impressionTracker.start()
         pendingSlotId?.let { sid ->
             pendingSlotId = null
             if (gameSlot == null) loadSlot(sid)
@@ -283,56 +286,62 @@ class BigCardView @JvmOverloads constructor(
 
     fun loadSlot(gameSlot: String) {
         this.gameSlot = gameSlot
-        val gameSlotId = this.gameSlot ?: return
-        SlotApi.loadDisplaySlots(gameSlotId, longBanner = false, finalOnly = contentListener != null) { result ->
+        val slotId = gameSlot
+        val request = ++requestVersion
+        SlotApi.loadDisplaySlots(slotId, longBanner = false, finalOnly = contentListener != null) { result ->
+            if (request != requestVersion) return@loadDisplaySlots
+            val cover = ++coverVersion
+            val current = { request == requestVersion && cover == coverVersion }
             result.onSuccess { list ->
                 if (list.isEmpty()) {
                     hideSkeleton()
                     contentListener?.invoke(ComponentContentState.EMPTY)
-                    slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
+                    slotListener?.onSlotFailed("No slot available", slotId)
                     return@onSuccess
                 }
-                tryBindSlot(list, 0)
+                tryBindSlot(list, 0, slotId, current)
             }.onFailure {
                 hideSkeleton()
                 contentListener?.invoke(ComponentContentState.FAILED)
-                slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlot ?: "")
+                slotListener?.onSlotFailed(it.message ?: "Load failed", slotId)
             }
         }
     }
 
-    private fun tryBindSlot(list: List<GameSlot>, index: Int) {
+    private fun tryBindSlot(list: List<GameSlot>, index: Int, slotId: String, current: () -> Boolean) {
         if (index >= list.size) {
             hideSkeleton()
             contentListener?.invoke(ComponentContentState.FAILED)
-            slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
+            slotListener?.onSlotFailed("No slot available", slotId)
             return
         }
         val gs = list[index]
         val coverUrl = listOf(gs.banner, gs.bigIcon, gs.cover).firstOrNull { it.isNotEmpty() }
         if (coverUrl == null) {
             Log.w("mlog", "大卡片[$index] 无封面，尝试下一条")
-            tryBindSlot(list, index + 1)
+            tryBindSlot(list, index + 1, slotId, current)
             return
         }
-        ImageLoader.loadWithFallback(
+        ImageLoader.loadDisplayCover(
+            isCurrent = current,
             urls = listOf(gs.banner, gs.bigIcon, gs.cover),
             target = coverView,
             onSuccess = {
-                bindSlot(gs)
+                bindSlot(gs, slotId)
                 contentListener?.invoke(ComponentContentState.READY)
-                slotListener?.onSlotLoaded(gs, gameSlot ?: "")
+                slotListener?.onSlotLoaded(gs, slotId)
                 Log.i("mlog", "show Big card index=$index")
-                slotListener?.onSlotShow(gs, gameSlot ?: "")
+                slotListener?.onSlotShow(gs, slotId)
             },
             onAllFailed = {
                 Log.w("mlog", "大卡片[$index] 封面全部404，尝试下一条")
-                tryBindSlot(list, index + 1)
+                tryBindSlot(list, index + 1, slotId, current)
             }
         )
     }
 
-    private fun bindSlot(gs: GameSlot) {
+    private fun bindSlot(gs: GameSlot, slotId: String) {
+        displayedSlot = slotId
         hideSkeleton()
         currentSlot = gs
         titleView.text = gs.title
@@ -340,7 +349,7 @@ class BigCardView @JvmOverloads constructor(
         impressionTracker.reset()
         // provisional（过期缓存兜底）内容照常渲染但不计曝光；刷新结果回来后会以非 provisional 再绑一次
         if (!gs.provisional) {
-            impressionTracker.track(gs.id, this)
+            impressionTracker.track(gs.id, this, slotId)
             impressionTracker.schedule()
         }
         bindBadge(gs)
@@ -389,10 +398,12 @@ class BigCardView @JvmOverloads constructor(
 
     private fun handleClick() {
         val gs = currentSlot ?: return
+        val slot = displayedSlot ?: return
+        val listener = slotListener
         if (!ClickGuard.canClick(gs.id.ifEmpty { gs.title })) return
-        slotListener?.onSlotClick(gs, gameSlot ?: "")
-        TrackingReporter.reportClick(gs, slotId = gameSlot)
-        GameLauncher.openGame(context, gs, slotListener)
+        listener?.onSlotClick(gs, slot)
+        TrackingReporter.reportClick(gs, slotId = slot)
+        GameLauncher.openGame(context, gs, listener)
     }
 
     private fun buildSkeleton(): FrameLayout {
@@ -506,7 +517,6 @@ class BigCardView @JvmOverloads constructor(
         super.onDetachedFromWindow()
         shimmerAnimator?.cancel()
         impressionTracker.stop()
-        impressionTracker.reset()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

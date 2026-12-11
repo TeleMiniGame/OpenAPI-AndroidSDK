@@ -36,6 +36,8 @@ class RandomCardsView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
     private var gameSlot: String? = null
+    private var displayedSlot: String? = null
+    private var requestVersion = 0L
     private var slotListener: SlotListener? = null
     private val TAG = "mlog"
     private val handler = Handler(Looper.getMainLooper())
@@ -58,7 +60,7 @@ class RandomCardsView @JvmOverloads constructor(
         minVisibleMs = 800L,
         throttleMs = 200L
     ) { ids ->
-        val slotIds = gameSlot
+        val slotIds = displayedSlot
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?.let { slot -> ids.associateWith { slot } }
@@ -147,7 +149,6 @@ class RandomCardsView @JvmOverloads constructor(
         root.addView(header)
         root.addView(scrollView)
         addView(root)
-        impressionTracker.start()
     }
 
     fun setSlotListener(listener: SlotListener?) {
@@ -181,24 +182,28 @@ class RandomCardsView @JvmOverloads constructor(
         val gameSlotId = this.gameSlot ?: return
 
         TrackingReporter.reportRequest(gameSlotId)
+        val request = ++requestVersion
         SlotApi.loadSlots(gameSlotId) { result ->
+            if (request != requestVersion) return@loadSlots
             result.onSuccess { list ->
                 if (list.isNotEmpty()) {
                     container.removeAllViews()
+                    displayedSlot = gameSlotId
                     renderGrid(list)
-                    slotListener?.onSlotLoaded(list.first(), gameSlot ?: "")
-                    slotListener?.onSlotShow(list.first(), gameSlot ?: "")
+                    slotListener?.onSlotLoaded(list.first(), gameSlotId)
+                    slotListener?.onSlotShow(list.first(), gameSlotId)
                     startAutoScroll()
                 } else {
-                    slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
+                    slotListener?.onSlotFailed("No slot available", gameSlotId)
                 }
             }.onFailure {
-                slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlot ?: "")
+                slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlotId)
             }
         }
     }
 
     private fun renderGrid(list: List<GameSlot>) {
+        val slot = displayedSlot ?: return
         impressionTracker.reset()
         // provisional（过期缓存兜底）内容照常渲染但不计曝光；刷新结果回来后会以非 provisional 再渲染一次
         val countExposure = list.firstOrNull()?.provisional != true
@@ -252,9 +257,10 @@ class RandomCardsView @JvmOverloads constructor(
 
                 item.setOnClickListener {
                     if (!ClickGuard.canClick(gs.id.ifEmpty { gs.title })) return@setOnClickListener
-                    slotListener?.onSlotClick(gs, gameSlot ?: "")
-                    TrackingReporter.reportClick(gs, slotId = gameSlot)
-                    GameLauncher.openGame(context, gs, slotListener)
+                    val listener = slotListener
+                    listener?.onSlotClick(gs, slot)
+                    TrackingReporter.reportClick(gs, slotId = slot)
+                    GameLauncher.openGame(context, gs, listener)
                 }
 
                 val badge = SlotBadgeView(context).apply {
@@ -272,7 +278,7 @@ class RandomCardsView @JvmOverloads constructor(
                 item.addView(image)
                 item.addView(badge)
                 column.addView(item)
-                if (countExposure) impressionTracker.track(gs.id, item)
+                if (countExposure) impressionTracker.track(gs.id, item, slot)
             }
             container.addView(column)
         }
@@ -298,11 +304,15 @@ class RandomCardsView @JvmOverloads constructor(
         }
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        impressionTracker.start()
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         handler.removeCallbacks(autoScrollRunnable)
         impressionTracker.stop()
-        impressionTracker.reset()
     }
 
     private fun getMaxScrollX(): Int {

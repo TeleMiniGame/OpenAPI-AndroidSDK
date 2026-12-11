@@ -147,7 +147,7 @@ abstract class BaseComponentView protected constructor(
                 }
                 games[game.id] = game
                 positions[game.id] = position
-                tracker.track(game.id, surface)
+                tracker.track(game.id, surface, displayedSlot)
                 tracker.schedule()
                 surface.setOnClickListener {
                     if (token != renderVersion || displayedIdentity != ComponentApi.identity()) return@setOnClickListener

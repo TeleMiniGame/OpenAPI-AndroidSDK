@@ -1,5 +1,6 @@
 package com.unite.sdk.utils
 
+import com.unite.sdk.tracking.ImpressionPage
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +20,7 @@ class ImpressionTracker(
     private data class Item(
         val id: String,
         val view: View,
+        val slot: String?,
         var visibleSinceMs: Long? = null
     )
 
@@ -26,16 +28,32 @@ class ImpressionTracker(
     private val visibleRect = Rect()
     private val items = LinkedHashMap<String, Item>()
     private val exposed = HashSet<String>()
+    private var currentPage: ImpressionPage? = null
     private var scheduledAtMs: Long? = null
     private val checkRunnable = Runnable {
         scheduledAtMs = null
         check()
     }
 
-    private val scrollListener = ViewTreeObserver.OnScrollChangedListener { schedule() }
-    private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener { schedule() }
+    private val scrollListener = ViewTreeObserver.OnScrollChangedListener { check() }
+    private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener { check() }
+
+    private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+        if (!focused) items.values.forEach { it.visibleSinceMs = null }
+        schedule()
+    }
+    private val drawListener = ViewTreeObserver.OnPreDrawListener {
+        if (items.size > exposed.size) check()
+        true
+    }
 
     fun start() {
+        hostView.viewTreeObserver.removeOnScrollChangedListener(scrollListener)
+        hostView.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+        hostView.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
+        hostView.viewTreeObserver.removeOnPreDrawListener(drawListener)
+        hostView.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+        hostView.viewTreeObserver.addOnPreDrawListener(drawListener)
         hostView.viewTreeObserver.addOnScrollChangedListener(scrollListener)
         hostView.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
         schedule()
@@ -52,6 +70,10 @@ class ImpressionTracker(
         }
         mainHandler.removeCallbacks(checkRunnable)
         scheduledAtMs = null
+        if (hostView.viewTreeObserver.isAlive) {
+            hostView.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
+            hostView.viewTreeObserver.removeOnPreDrawListener(drawListener)
+        }
         // Time spent with tracking stopped must not count as visible dwell time.
         items.values.forEach { it.visibleSinceMs = null }
     }
@@ -63,9 +85,11 @@ class ImpressionTracker(
         scheduledAtMs = null
     }
 
-    fun track(id: String, view: View) {
+    fun track(id: String, view: View) = track(id, view, null)
+
+    internal fun track(id: String, view: View, slot: String?) {
         if (id.isBlank()) return
-        items[id] = Item(id = id, view = view)
+        items[id] = Item(id = id, view = view, slot = slot?.trim())
     }
 
     fun schedule() {
@@ -73,8 +97,14 @@ class ImpressionTracker(
     }
 
     private fun check() {
-        if (items.isEmpty()) return
-        val now = System.currentTimeMillis()
+        if (items.isEmpty() || !hostView.isAttachedToWindow) return
+        val page = ImpressionPage.of(hostView)
+        if (page !== currentPage) {
+            exposed.clear()
+            items.values.forEach { it.visibleSinceMs = null }
+            currentPage = page
+        }
+        val now = SystemClock.uptimeMillis()
         val newlyExposed = ArrayList<String>()
         var nextDelayMs: Long? = null
 
@@ -93,7 +123,8 @@ class ImpressionTracker(
                     nextDelayMs = minDelay(nextDelayMs, minVisibleMs)
                 } else if (now - since >= minVisibleMs) {
                     exposed.add(id)
-                    newlyExposed.add(id)
+                    if (item.slot == null || page.first(item.slot, id)) newlyExposed.add(id)
+                    item.visibleSinceMs = null
                 } else {
                     nextDelayMs = minDelay(nextDelayMs, minVisibleMs - (now - since))
                 }
@@ -136,7 +167,7 @@ class ImpressionTracker(
     }
 
     private fun visibleRatio(view: View): Float {
-        if (!view.isShown || view.windowVisibility != View.VISIBLE) return 0f
+        if (!view.isAttachedToWindow || !view.hasWindowFocus() || !view.isShown || view.windowVisibility != View.VISIBLE) return 0f
         val w = view.width
         val h = view.height
         if (w <= 0 || h <= 0) return 0f

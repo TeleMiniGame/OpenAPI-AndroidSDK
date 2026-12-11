@@ -76,8 +76,8 @@ android {
         applicationId = "com.unite.sdk.demo.customer"
         minSdk = 24
         targetSdk = 36
-        versionCode = 20261201
-        versionName = "1.2.4"
+        versionCode = 20261208
+        versionName = "1.2.5"
         demoFields.forEach { (name, value) -> buildConfigField("String", name, javaString(value)) }
         listOf("HALL", "BIG_CARD", "THREE_CARDS", "BIG_VIDEO", "NEW_GAMES", "RANDOM_GAMES",
             "HISTORY_GAMES", "GAME_FLOW", "LONG_BANNER", "EXIT_RECOMMENDATION", "EXIT_AD").forEach { type ->

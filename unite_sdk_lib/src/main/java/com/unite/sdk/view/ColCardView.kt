@@ -28,6 +28,8 @@ class ColCardView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
     private var gameSlot: String? = null
+    private var displayedSlot: String? = null
+    private var requestVersion = 0L
     private var slotListener: SlotListener? = null
     private var displayCount: Int = 2
     private var slotList: List<GameSlot> = emptyList()
@@ -40,7 +42,7 @@ class ColCardView @JvmOverloads constructor(
         minVisibleMs = 800L,
         throttleMs = 200L
     ) { ids ->
-        val slotIds = gameSlot
+        val slotIds = displayedSlot
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?.let { slot -> ids.associateWith { slot } }
@@ -62,7 +64,6 @@ class ColCardView @JvmOverloads constructor(
             LayoutParams.WRAP_CONTENT
         )
         addView(container)
-        impressionTracker.start()
     }
 
     fun setSlotListener(listener: SlotListener?) {
@@ -83,30 +84,34 @@ class ColCardView @JvmOverloads constructor(
     fun loadSlot(gameSlot: String) {
         this.gameSlot = gameSlot
         val gameSlotId = this.gameSlot ?: return
+        val request = ++requestVersion
         SlotApi.loadSlots(gameSlotId) { result ->
+            if (request != requestVersion) return@loadSlots
             result.onSuccess { list ->
                 slotList = list
                 if (list.isEmpty()) {
-                    slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
+                    slotListener?.onSlotFailed("No slot available", gameSlotId)
                     return@onSuccess
                 }
+                displayedSlot = gameSlotId
                 renderSlots(list)
-                slotListener?.onSlotLoaded(list.first(), gameSlot ?: "")
-                slotListener?.onSlotShow(list.first(), gameSlot ?: "")
+                slotListener?.onSlotLoaded(list.first(), gameSlotId)
+                slotListener?.onSlotShow(list.first(), gameSlotId)
             }.onFailure {
-                slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlot ?: "")
+                slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlotId)
             }
         }
     }
 
     private fun renderSlots(list: List<GameSlot>) {
+        val slot = displayedSlot ?: return
         impressionTracker.reset()
         container.removeAllViews()
         val showList = list.take(displayCount)
         // provisional（过期缓存兜底）内容照常渲染但不计曝光；刷新结果回来后会以非 provisional 再渲染一次
         val countExposure = showList.firstOrNull()?.provisional != true
         showList.forEachIndexed { index, gs ->
-            val row = createRow(gs)
+            val row = createRow(gs, slot)
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -114,12 +119,12 @@ class ColCardView @JvmOverloads constructor(
             if (index > 0) lp.topMargin = dp(10)
             row.layoutParams = lp
             container.addView(row)
-            if (countExposure) impressionTracker.track(gs.id, row)
+            if (countExposure) impressionTracker.track(gs.id, row, slot)
         }
         if (countExposure) impressionTracker.schedule()
     }
 
-    private fun createRow(gs: GameSlot): LinearLayout {
+    private fun createRow(gs: GameSlot, slot: String): LinearLayout {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -193,9 +198,10 @@ class ColCardView @JvmOverloads constructor(
 
         fun handleSlotClick() {
             if (!ClickGuard.canClick(gs.id.ifEmpty { gs.title })) return
-            slotListener?.onSlotClick(gs, gameSlot ?: "")
-            TrackingReporter.reportClick(gs, slotId = gameSlot)
-            GameLauncher.openGame(context, gs, slotListener)
+            val listener = slotListener
+            listener?.onSlotClick(gs, slot)
+            TrackingReporter.reportClick(gs, slotId = slot)
+            GameLauncher.openGame(context, gs, listener)
         }
 
         val playButton = SlotActionButton(context).apply {
@@ -231,9 +237,13 @@ class ColCardView @JvmOverloads constructor(
         )
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        impressionTracker.start()
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         impressionTracker.stop()
-        impressionTracker.reset()
     }
 }

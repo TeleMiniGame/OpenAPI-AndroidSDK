@@ -28,7 +28,7 @@ internal object LongBannerContract {
         val obj = data.asJsonObject
         val total = obj.get("total").integerOrNull()
         val items = obj.get("items")
-        require(total != null && total in 0..2 && items != null && items.isJsonArray && items.asJsonArray.size() == total) {
+        require(total != null && total >= 0 && items != null && items.isJsonArray && items.asJsonArray.size() == total) {
             "Invalid longBanner inventory"
         }
         val requestId = obj.get("request_id").stringOrNull()

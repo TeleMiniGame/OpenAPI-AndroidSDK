@@ -7,13 +7,19 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AnimationUtils
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ProgressBar
 import androidx.appcompat.app.AppCompatActivity
 import com.unite.sdk.game.GameLauncher
+import com.unite.sdk.slot.GameCenterEntry
 
 open class WebActivity : AppCompatActivity() {
 
@@ -24,9 +30,11 @@ open class WebActivity : AppCompatActivity() {
     protected val gameTitle get() = intent.getStringExtra("GAME_TITLE").orEmpty()
     protected val gameIcon get() = intent.getStringExtra("GAME_ICON").orEmpty()
     private var callbacks: GameLauncher.GameCallbacks? = null
+    private var hallRequest = 0L
+    private var hallRetry: Button? = null
+    private var hallNeedsRetry = false
     private lateinit var loading: ProgressBar
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         supportActionBar?.hide()
@@ -47,6 +55,31 @@ open class WebActivity : AppCompatActivity() {
         }
         webView = findViewById(R.id.webview)
         loading = findViewById(R.id.web_loading)
+        configureBrowser()
+        loading.visibility = View.VISIBLE
+        if (intent.hasExtra(GameLauncher.HALL_SLOT)) {
+            hallRetry = Button(this).apply {
+                setText(R.string.unite_hall_retry)
+                visibility = View.GONE
+                setOnClickListener { enterHall(true) }
+                (webView.parent as FrameLayout).addView(this, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER))
+            }
+            savedInstanceState?.getBundle(GameLauncher.HALL_ENTRY)?.let { intent.putExtra(GameLauncher.HALL_ENTRY, it) }
+            if (savedInstanceState?.getBoolean("hall.needsRetry") == true) showHallFailure()
+            else enterHall(false)
+        } else webView.loadUrl(url)
+        callbacks?.let { it.listener.onGameStart(it.slot) }
+
+        findViewById<ImageButton>(R.id.btn_bar_back).setOnClickListener { onBackPressed() }
+        findViewById<ImageButton>(R.id.btn_bar_reload).setOnClickListener {
+            it.startAnimation(AnimationUtils.loadAnimation(this, R.anim.rotate_once))
+            loading.visibility = View.VISIBLE
+            if (intent.hasExtra(GameLauncher.HALL_SLOT)) enterHall(true) else webView.reload()
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureBrowser() {
         // WebView 自身背景置黑，消除内容渲染前的白屏闪烁
         webView.setBackgroundColor(Color.BLACK)
         val settings = webView.settings
@@ -71,22 +104,73 @@ open class WebActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             // 首帧内容可见即隐藏 loading，缩短感知等待时间
             override fun onPageCommitVisible(view: WebView?, url: String?) {
-                loading.visibility = View.GONE
+                if (view === webView) loading.visibility = View.GONE
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                loading.visibility = View.GONE
+                if (view === webView) loading.visibility = View.GONE
+            }
+
+            @Deprecated("Compatibility with Android 5")
+            override fun onReceivedError(view: WebView, errorCode: Int, description: String?, failingUrl: String?) {
+                if (android.os.Build.VERSION.SDK_INT < 23 && view === webView && hallRetry != null) showHallFailure()
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (view === webView && request.isForMainFrame && hallRetry != null) showHallFailure()
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
+                if (view === webView && request.isForMainFrame && error.statusCode >= 400 && hallRetry != null) showHallFailure()
             }
         }
-        loading.visibility = View.VISIBLE
-        webView.loadUrl(url)
-        callbacks?.let { it.listener.onGameStart(it.slot) }
+    }
 
-        findViewById<ImageButton>(R.id.btn_bar_back).setOnClickListener { onBackPressed() }
-        findViewById<ImageButton>(R.id.btn_bar_reload).setOnClickListener {
-            it.startAnimation(AnimationUtils.loadAnimation(this, R.anim.rotate_once))
-            loading.visibility = View.VISIBLE
-            webView.reload()
+    private fun showHallFailure() {
+        hallNeedsRetry = true
+        loading.visibility = View.GONE
+        webView.visibility = View.INVISIBLE
+        hallRetry?.visibility = View.VISIBLE
+    }
+
+    private fun replaceHallBrowser() {
+        val old = webView
+        val root = old.parent as FrameLayout
+        webView = WebView(this).apply { id = R.id.webview }
+        old.webViewClient = WebViewClient()
+        old.stopLoading()
+        root.removeView(old)
+        root.addView(webView, 0, old.layoutParams)
+        old.destroy()
+        configureBrowser()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (hallRetry != null) {
+            outState.putBundle(GameLauncher.HALL_ENTRY, intent.getBundleExtra(GameLauncher.HALL_ENTRY))
+            outState.putBoolean("hall.needsRetry", hallNeedsRetry)
+        }
+    }
+
+    private fun enterHall(forceRefresh: Boolean) {
+        val slot = intent.getStringExtra(GameLauncher.HALL_SLOT) ?: return
+        val last = GameCenterEntry.restore(slot, intent.getBundleExtra(GameLauncher.HALL_ENTRY))
+        val request = ++hallRequest
+        if (forceRefresh) replaceHallBrowser()
+        hallNeedsRetry = forceRefresh
+        hallRetry?.visibility = View.GONE
+        loading.visibility = View.VISIBLE
+        GameCenterEntry.resolve(slot, last, forceRefresh) { result ->
+            if (request != hallRequest || isFinishing || isDestroyed) return@resolve
+            result.onSuccess {
+                intent.putExtra(GameLauncher.HALL_ENTRY, it.saveState())
+                hallNeedsRetry = false
+                intent.putExtra("URL", it.url)
+                webView.loadUrl(it.url)
+            }.onFailure {
+                showHallFailure()
+            }
         }
     }
 

@@ -33,6 +33,8 @@ class TwoCardsView @JvmOverloads constructor(
     }
 
     private var gameSlot: String? = null
+    private var displayedSlot: String? = null
+    private var requestVersion = 0L
     private var slotListener: SlotListener? = null
     private var slotList: List<GameSlot> = emptyList()
     private var cardStyle: CardStyle = CardStyle.RECTANGLE
@@ -49,7 +51,7 @@ class TwoCardsView @JvmOverloads constructor(
         minVisibleMs = 800L,
         throttleMs = 200L
     ) { ids ->
-        val slotIds = gameSlot
+        val slotIds = displayedSlot
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?.let { slot -> ids.associateWith { slot } }
@@ -72,7 +74,6 @@ class TwoCardsView @JvmOverloads constructor(
         )
         scrollView.addView(container)
         addView(scrollView)
-        impressionTracker.start()
     }
 
     fun setSlotListener(listener: SlotListener?) {
@@ -102,19 +103,22 @@ class TwoCardsView @JvmOverloads constructor(
 
     private fun loadSlotInternal() {
         val gameSlotId = gameSlot ?: return
+        val request = ++requestVersion
         SlotApi.loadSlots(gameSlotId) { result ->
+            if (request != requestVersion) return@loadSlots
             result.onSuccess { list ->
                 slotList = list
                 if (slotList.isNotEmpty()) {
+                    displayedSlot = gameSlotId
                     renderSlots(slotList)
                 } else {
                     Log.d(tagName, "no slot available gameSlot=$gameSlotId")
-                    slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
+                    slotListener?.onSlotFailed("No slot available", gameSlotId)
                 }
                 scheduleReload()
             }.onFailure {
                 Log.e(tagName, "loadSlots failed gameSlot=$gameSlotId error=${it.message}")
-                slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlot ?: "")
+                slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlotId)
                 scheduleReload()
             }
         }
@@ -128,6 +132,7 @@ class TwoCardsView @JvmOverloads constructor(
     }
 
     private fun renderSlots(list: List<GameSlot>) {
+        val slot = displayedSlot ?: return
         impressionTracker.reset()
         container.removeAllViews()
         val showList = list.take(2)
@@ -141,9 +146,10 @@ class TwoCardsView @JvmOverloads constructor(
         showList.forEachIndexed { index, gs ->
             fun handleSlotClick() {
                 if (!ClickGuard.canClick(gs.id.ifEmpty { gs.title })) return
-                slotListener?.onSlotClick(gs, gameSlot ?: "")
-                TrackingReporter.reportClick(gs, slotId = gameSlot)
-                GameLauncher.openGame(context, gs, slotListener)
+                val listener = slotListener
+                listener?.onSlotClick(gs, slot)
+                TrackingReporter.reportClick(gs, slotId = slot)
+                GameLauncher.openGame(context, gs, listener)
             }
 
             val card = createCardView(cardStyle)
@@ -155,12 +161,12 @@ class TwoCardsView @JvmOverloads constructor(
             }
             bindCard(card, gs) { handleSlotClick() }
             container.addView(card)
-            if (countExposure) impressionTracker.track(gs.id, card)
+            if (countExposure) impressionTracker.track(gs.id, card, slot)
         }
 
         for (i in showList.indices) {
-            slotListener?.onSlotLoaded(showList[i], gameSlot ?: "")
-            slotListener?.onSlotShow(showList[i], gameSlot ?: "")
+            slotListener?.onSlotLoaded(showList[i], slot)
+            slotListener?.onSlotShow(showList[i], slot)
         }
 
         Log.i(tagName, "show TwoCards")
@@ -185,6 +191,7 @@ class TwoCardsView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        impressionTracker.start()
         if (gameSlot != null) {
             scheduleReload()
         }
@@ -194,7 +201,6 @@ class TwoCardsView @JvmOverloads constructor(
         super.onDetachedFromWindow()
         handler.removeCallbacks(reloadRunnable)
         impressionTracker.stop()
-        impressionTracker.reset()
         for (i in 0 until container.childCount) {
             (container.getChildAt(i) as? GameAdVideo161View)?.release()
         }

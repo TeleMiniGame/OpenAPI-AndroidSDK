@@ -14,22 +14,19 @@ import com.unite.sdk.R
 import com.unite.sdk.slot.ComponentPage
 import com.unite.sdk.slot.ComponentType
 import com.unite.sdk.view.components.BaseComponentView
-import com.unite.sdk.view.components.BannerCandidates
 import com.unite.sdk.view.components.ComponentStrings
 import com.unite.sdk.view.components.PublicationAge
 import com.unite.sdk.view.components.PublicationAgeBadge
 
-/** Two new-game banners. Extra API positions are failure-only reserves, never a carousel. */
+/** Render only the first two entries in server order. */
 class NewGamesView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0) :
     BaseComponentView(context, attrs, defStyleAttr, ComponentType.NEW_GAMES) {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     override fun render(page: ComponentPage) {
-        val items = page.items.take(4).distinctBy { it.game.id }.associateBy { it.game.id }
-        val candidates = BannerCandidates(page.items.map { it.game.id })
-        val initial = candidates.initial()
-        if (initial.isEmpty()) return
+        val items = page.items.take(2)
+        if (items.isEmpty()) return
         var shown = 0
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -40,8 +37,8 @@ class NewGamesView @JvmOverloads constructor(context: Context, attrs: AttributeS
                 })
             }
         }
-        fun bind(id: String, index: Int, finished: () -> Unit) {
-            val item = items[id] ?: return
+        fun bind(index: Int, finished: () -> Unit) {
+            val item = items[index]
             val holder = slots[index]
             holder.removeAllViews()
             val card = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.INVISIBLE }
@@ -102,21 +99,17 @@ class NewGamesView @JvmOverloads constructor(context: Context, attrs: AttributeS
                 card.visibility = View.VISIBLE
                 shown++
                 finished()
-            }, onFailed = {
-                val replacement = candidates.replacement()
-                if (replacement == null) finished() else bind(replacement, index, finished)
-            })
+            }, onFailed = finished)
         }
-        // Resolve one slot at a time so reserve priority never depends on network callback order.
         fun loadPosition(index: Int) {
-            if (index >= initial.size) {
+            if (index >= items.size) {
                 if (shown == 0) {
                     removeView(row)
                     reportImagesUnavailable()
                 } else reportImagesReady()
                 return
             }
-            bind(initial[index], index) { loadPosition(index + 1) }
+            bind(index) { loadPosition(index + 1) }
         }
         loadPosition(0)
     }

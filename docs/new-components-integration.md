@@ -4,7 +4,7 @@
 
 ## AAR 与依赖
 
-将本次本地开发版 AAR 放入宿主 `app/libs/`，通过 `implementation(files("libs/unite-sdk-1.1.0-mygames-label-20261113.aar"))` 引入，不要与旧版 AAR 同时引用。正式版本号尚未发布。沿用现有 SDK 接入文档中的 AndroidX、Material、OkHttp、Gson、Coil、Browser、Media3 依赖；本次组件没有新增外部依赖。
+将 1.1.2 AAR 放入宿主 `app/libs/`，通过 `implementation(files("libs/unite-sdk-1.1.2.aar"))` 引入，不要与旧版 AAR 同时引用。沿用现有 SDK 接入文档中的 AndroidX、Material、OkHttp、Gson、Coil、Browser、Media3 依赖；本次组件没有新增外部依赖。
 
 新组件为 `NewGamesView`、`RandomGamesView`、`HistoryGamesView`。现有 `BigCardView`、`RandomCardsView` 等类及其接入方式保留。不要用旧 `RandomCardsView` 代替新的两行随机组件。
 
@@ -27,15 +27,15 @@ container.addView(randomGames)
 randomGames.loadSlot(randomGamesSlotId)
 ```
 
-XML 可直接使用完整类名，并通过现有 `app:slotId` 属性设置游戏位。视图挂载后加载；显式调用 `loadSlot` 或 `refresh()` 会请求最新数据。组件方法在主线程调用。
+XML 可直接使用完整类名，并通过现有 `app:slotId` 属性设置组件。视图挂载后加载；显式调用 `loadSlot` 或 `refresh()` 会请求最新数据。组件方法在主线程调用。
 
 图片默认使用已确认字段：新游使用 `detail.banner`，随机与历史使用 `detail.icon`。客户无需设置图片 provider；`setImageUrlProvider` 仅作为可选覆盖入口，不会自动猜测其它素材字段。
 
-新游最多接收前四项，两张并排展示，剩余项仅用于图片失败补位。按固定槽位顺序处理候选，防止网络完成顺序改变备用分配；右侧图片可能等待左侧候选处理完毕。没有轮播、定时刷新或 PLAY 按钮。时间标签依据 Unix 秒时间显示已上架天数，未知、非法和未来时间隐藏；当天显示“今天上架”。
+从 1.1.2 起，新游按返回顺序完整解析，仅绑定前两款并排展示；只有一款时展示一款。没有轮播、定时刷新或 PLAY 按钮。时间标签依据 Unix 秒时间显示已上架天数，未知、非法和未来时间隐藏；当天显示“今天上架”。
 
 随机组件最多显示二十项，按接口顺序先填第一行再填第二行，用户手动横向滚动。组件内没有刷新、More 按钮或自动滚动。
 
-同游戏位请求失败保留已显示结果；切换游戏位立即清除旧内容。成功空响应清除游戏内容。图片全部失败通过 `onSlotFailed` 通知；失败图片不响应点击、不计曝光。曝光沿用至少 50% 可见并持续 800ms 的规则，图片加载成功后才参与计时。游戏打开与点击上报沿用 SDK 公共链路。
+同组件请求失败保留已显示结果；切换组件立即清除旧内容。成功空响应清除游戏内容。图片全部失败通过 `onSlotFailed` 通知；失败图片不响应点击、不计曝光。曝光沿用至少 50% 可见并持续 800ms 的规则，图片加载成功后才参与计时。游戏打开与点击上报沿用 SDK 公共链路。
 
 ## 历史组件与网页记录（2026-11-12 本地验收实现）
 
@@ -64,7 +64,7 @@ SDK demo 的 debug 构建提供 `com.unite.sdk.demo.ComponentsDemoActivity`，�
 adb shell am start -n com.unite.sdk.demo/.ComponentsDemoActivity --es component new --ei count 2
 ```
 
-Intent 参数：`component=new|random|history|old`；`mode=cct`；`count=0..4` 指定新游数量；`fail=true` 选择新游图片失败场景。`historyfixture=true` 启用临时内存历史测试模式，其下 `historyempty=true` 使用空历史，否则预置 game-1/game-2；不指定 historyfixture 时 historyempty 不影响真实 APP 缓存。页面 Load/Refresh 按钮仅属于演示工具，不是组件 UI。游戏位分别为 `local-new`、`local-random`、`local-history`、`local-old`，数量/失败变体为 `local-new-N`、`local-new-fail`。
+Intent 参数：`component=new|random|history|old`；`mode=cct`；`count` 指定新游返回数量，例如 0、4 或 101；`fail=true` 选择新游图片失败场景。`historyfixture=true` 启用临时内存历史测试模式，其下 `historyempty=true` 使用空历史，否则预置 game-1/game-2；不指定 historyfixture 时 historyempty 不影响真实 APP 缓存。页面 Load/Refresh 按钮仅属于演示工具，不是组件 UI。组件分别为 `local-new`、`local-random`、`local-history`、`local-old`，数量/失败变体为 `local-new-N`、`local-new-fail`。
 
 独立 AAR 消费工程位于测试工作区 `reports/new_components_20261111/host_consumer`，使用原 `host_demo` 的构建与依赖配置，但不复制原业务 Activity。其 applicationId 为 `com.client.hostdemo`，启动类为 `com.unite.sdk.demo.ComponentsDemoActivity`。新 AAR 已复制进该工程，并按其原依赖文件名保存为 `unite-sdk-1.1.0.aar`；宿主 APK 构建通过，原 host_demo 未修改。
 

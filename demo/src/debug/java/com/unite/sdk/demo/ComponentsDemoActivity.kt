@@ -237,14 +237,14 @@ class ComponentsDemoActivity : Activity() {
         val slot = when (selected) {
             0 -> when {
                 intent.getBooleanExtra("fail", false) -> "local-new-fail"
-                intent.hasExtra("count") -> "local-new-${intent.getIntExtra("count", 4).coerceIn(0, 4)}"
+                intent.hasExtra("count") -> "local-new-${intent.getIntExtra("count", 4).coerceAtLeast(0)}"
                 else -> "local-new"
             }
             5 -> "local-flow-" + (intent.getStringExtra("flowCase") ?: "full")
             1 -> "local-random"
             2 -> "local-history"
             4 -> if (bannerFault == "networkfail") "local-long-networkfail" else {
-                val count = intent.getIntExtra("count", 2).coerceIn(0, 2)
+                val count = intent.getIntExtra("count", 2).coerceAtLeast(0)
                 val badgeMode = if (intent.getStringExtra("badgeMode") == "composited") "composited" else "overlay"
                 "local-long-slot-$count-$badgeMode-$bannerFault"
             }

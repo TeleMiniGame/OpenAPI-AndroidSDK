@@ -28,7 +28,7 @@ def long_items(slot, request_id):
     # Same data/items/detail/banner_variants shape as the isolated release response.
     # All URLs and credentials are deliberately replaced with loopback fixture values.
     options=slot.removeprefix('local-long-slot').strip('-').split('-')
-    count=int(options[0]) if options[0] in ('0','1','2') else 2
+    count=int(options[0]) if options[0].isdecimal() else 2
     mode=options[1] if len(options)>1 and options[1]=='composited' else 'overlay'
     fault=options[2] if len(options)>2 else 'none'
     if fault=='unknownMode': mode='unknown'
@@ -125,7 +125,8 @@ class Handler(BaseHTTPRequestHandler):
             if slot.startswith('local-long-slot'):
                 items,badge_mode=long_items(slot,request_id)
             elif slot.startswith('local-new'):
-                count=int(slot[-1]) if slot[-1].isdigit() else 4
+                suffix = slot.removeprefix('local-new-')
+                count = int(suffix) if suffix.isdecimal() else 4
                 items=[item(f'game-{i+1}','fail' in slot and i<2) for i in range(count)]
             elif slot=='local-history':
                 items=[item(x.strip()) for x in params.get('app_ids','').split(',') if x.strip()]

@@ -30,6 +30,8 @@ class LongBannerContractTest {
     }
 
     @Test fun `zero one and two games preserve order without padding`() {
+        val ordered = listOf("b", "c", "d", "e")
+        assertEquals(ordered, LongBannerContract.parse(response(ordered.joinToString(",") { item(it) }, ordered.size)).map { it.id })
         assertTrue(LongBannerContract.parse(response("", 0)).isEmpty())
         assertEquals(listOf("a"), LongBannerContract.parse(response()).map { it.id })
         assertEquals(listOf("b", "a"), LongBannerContract.parse(response(item("b") + "," + item("a"), 2, "overlay")).map { it.id })

@@ -6,6 +6,8 @@ import android.util.Log
 import com.google.gson.Gson
 import com.unite.sdk.GameSlotSdk
 import com.unite.sdk.slot.GameSlot
+import com.unite.sdk.slot.GameCenterEntry
+import com.unite.sdk.slot.HallAddress
 import com.unite.sdk.slot.GameListApiResponse
 import com.unite.sdk.slot.LongBannerContract
 import com.unite.sdk.slot.toGameSlot
@@ -142,72 +144,56 @@ object SlotApi {
         }
     }
 
-    /**
-     * 大厅游戏位（slot_type=gameCenter）：请求与普通游戏位完全一致（同 URL/参数/签名），
-     * 区别只在响应——大厅位 items 为空、data.hall_url 下发游戏中心域名。
-     * 判定规则：hall_url 非空 ⇒ 大厅位（服务端 EmitUnpopulated=true，普通位也带空串，不能看字段是否存在）。
-     * 与 loadSlots 共用同一份原始响应缓存（同 cacheKey）；冷启动竞态同样延时重试一次。
-     */
+    internal class NotAHallSlot : IllegalStateException("Not a hall slot (empty hall_url)")
+
     fun loadHallUrl(gameSlotId: String, callback: (Result<String>) -> Unit) {
-        loadHallUrlInternal(gameSlotId, retriesLeft = 1, callback)
+        GameCenterEntry.load(gameSlotId) { result ->
+            callback(if (result.exceptionOrNull() is NotAHallSlot) Result.success("") else result.map { it.url })
+        }
     }
 
-    private fun loadHallUrlInternal(
-        gameSlotId: String,
-        retriesLeft: Int,
-        callback: (Result<String>) -> Unit
-    ) {
-        val retryingCallback: (Result<String>) -> Unit = { result ->
-            if (result.isFailure && retriesLeft > 0) {
-                Log.w("mlog", "loadHallUrl failed, retry in ${RETRY_DELAY_MS}ms slot=$gameSlotId error=${result.exceptionOrNull()?.javaClass?.simpleName}")
-                mainHandler.postDelayed({
-                    loadHallUrlInternal(gameSlotId, retriesLeft - 1, callback)
-                }, RETRY_DELAY_MS)
-            } else {
-                callback(result)
-            }
+    private val hallRequests = mutableMapOf<String, MutableList<(Result<HallAddress>) -> Unit>>()
+
+    private fun hallCacheKey(slotId: String, scope: String) = "hall-v2:$scope:$slotId"
+
+    internal fun cachedHall(slotId: String, scope: String, maxAgeMs: Long): HallAddress? =
+        SlotCacheStore.read(hallCacheKey(slotId, scope), Long.MAX_VALUE)?.let { record ->
+            runCatching { gson.fromJson(record, HallAddress::class.java) }.getOrNull()
+        }?.takeIf {
+            val now = System.currentTimeMillis()
+            it.isFresh(now) && now - it.receivedAt <= maxAgeMs && GameCenterEntry.isWebUrl(it.url)
         }
 
-        if (!GameSlotSdk.isInitialized()) {
-            mainHandler.post {
-                retryingCallback(Result.failure(IllegalStateException("GameSlotSdk not initialized")))
-            }
+    /** Main-thread callers share an outstanding network request, including forced retries. */
+    internal fun loadHallAddress(slotId: String, scope: String, forceRefresh: Boolean,
+                                 callback: (Result<HallAddress>) -> Unit) {
+        val url = Api.slotListUrl(GameSlotSdk.baseUrl)
+        if (url == null) {
+            callback(Result.failure(IllegalArgumentException("Invalid baseUrl")))
             return
         }
-        val base = GameSlotSdk.baseUrl
-        val url = Api.slotListUrl(base) ?: run {
-            mainHandler.post { retryingCallback(Result.failure(IllegalArgumentException("Invalid baseUrl"))) }
-            return
-        }
-        val params = Device.buildSlotParams(gameSlotId)
-        val cacheKey = "gameCenter:${GameSlotSdk.historyConfigurationId()}:${buildCacheKey(url, params)}"
-
-        // 新鲜缓存命中（域名变更时以最新响应为准：fresh TTL 默认仅 5s，可接受）
-        val cachedBody = SlotCacheStore.read(cacheKey, GameSlotSdk.adCacheTtlMs)
-        if (cachedBody != null) {
-            val hall = try { parseHallUrl(cachedBody) } catch (_: Exception) { null }
-            if (hall != null) {
-                Log.i("mlog", "loadHallUrl cache hit")
-                mainHandler.post { callback(Result.success(hall)) }
+        val params = Device.buildSlotParams(slotId)
+        val key = hallCacheKey(slotId, scope)
+        hallRequests[key]?.let { it.add(callback); return }
+        if (!forceRefresh) {
+            val cached = cachedHall(slotId, scope, GameSlotSdk.adCacheTtlMs)
+            if (cached != null) {
+                callback(Result.success(cached))
                 return
             }
         }
-
-        HttpUtil.request("GET", url, params, userIpHeaders()) { result ->
-            result.onSuccess { body ->
-                try {
-                    val hall = parseHallUrl(body)
-                    if (com.unite.sdk.slot.GameCenterEntry.isWebUrl(hall)) SlotCacheStore.write(cacheKey, body)
-                    Log.i("mlog", "loadHallUrl network success")
-                    retryingCallback(Result.success(hall))
-                } catch (e: Exception) {
-                    Log.e("mlog", "loadHallUrl parse failed: ${e.javaClass.simpleName}")
-                    retryingCallback(Result.failure(e))
-                }
-            }.onFailure { e ->
-                Log.e("mlog", "loadHallUrl network failed: ${e.javaClass.simpleName}")
-                retryingCallback(Result.failure(e))
+        hallRequests[key] = mutableListOf(callback)
+        HttpUtil.getWithReceiptTime(url, params, userIpHeaders()) { result ->
+            val parsed = result.mapCatching {
+                check(GameCenterEntry.currentScope() == scope) { "GameCenter configuration changed" }
+                val address = HallAddress(parseHallUrl(it.body), it.receivedAt)
+                if (address.url.isEmpty()) throw NotAHallSlot()
+                require(GameCenterEntry.isWebUrl(address.url)) { "Invalid gameCenter hall_url" }
+                check(address.isFresh(System.currentTimeMillis())) { "Expired gameCenter response" }
+                SlotCacheStore.write(key, gson.toJson(address))
+                address
             }
+            hallRequests.remove(key)?.forEach { it(parsed) }
         }
     }
 

@@ -7,8 +7,8 @@ class ComponentContractTest {
     private fun item(id: String, time: String = "null") = """{"id":"$id","link":"https://games.example/fr/game/$id?x=1","detail":{"name":"$id","banner":"https://img.example/$id","new_game_published_at":$time}}"""
     private fun response(items: String, extra: String = "") = """{"code":200,"data":{"total":${if(items.isEmpty()) 0 else items.split("\"link\"").size-1},"request_id":"r","items":[$items]$extra}}"""
 
-    @Test fun `new games preserve zero to four and seconds without creating reserves`() {
-        for (n in 0..4) {
+    @Test fun `new games preserve the entire ordered inventory`() {
+        for (n in listOf(0, 1, 2, 4, 5, 100, 101)) {
             val page = ComponentContract.parse(response((0 until n).joinToString(",") { item("g$it", "1790000000") }), ComponentType.NEW_GAMES)
             assertEquals((0 until n).map { "g$it" }, page.items.map { it.game.id })
             page.items.forEach { assertEquals(1790000000L, it.publishedAtSeconds) }
@@ -38,10 +38,13 @@ class ComponentContractTest {
         assertFalse(params.containsKey("request_id"))
     }
     @Test fun `random order and limits follow API not shuffle`() {
-        val ids = (1..20).map { "g$it" }.reversed()
+        val ids = (1..25).map { "g$it" }.reversed()
         val page = ComponentContract.parse(response(ids.joinToString(",") { item(it) }), ComponentType.RANDOM_GAMES)
         assertEquals(ids, page.items.map { it.game.id })
-        assertTrue(runCatching { ComponentContract.parse(response((1..21).joinToString(",") { item("g$it") }),ComponentType.RANDOM_GAMES) }.isFailure)
+        val history = ComponentContract.parse(response(ids.joinToString(",") { item(it) },
+            """, "hall_url":"https://games.example/", "history_url":"https://games.example/en/recetlyplayed" """), ComponentType.HISTORY_GAMES)
+        assertEquals(ids, history.items.map { it.game.id })
+        assertTrue(runCatching { ComponentContract.parse(response(item("a")).replace("\"total\":1", "\"total\":2"), ComponentType.NEW_GAMES) }.isFailure)
     }
     @Test fun `history app ids validates but never rewrites original value`() {
         for (bad in listOf("a,,b", ".", "../g", "a/b", (0..20).joinToString(",") { "g$it" }, "a".repeat(4097))) {

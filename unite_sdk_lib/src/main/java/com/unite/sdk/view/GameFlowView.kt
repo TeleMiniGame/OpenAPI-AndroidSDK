@@ -54,7 +54,7 @@ class GameFlowView @JvmOverloads constructor(
         val values = context.obtainStyledAttributes(attrs, intArrayOf(R.attr.slotId), defStyleAttr, 0)
         slot = values.getString(0).orEmpty().trim()
         values.recycle()
-        if (slot.isNotEmpty()) placement = Placement(slot, listOf(this))
+        if (slot.isNotEmpty()) placement = Placement(slot, listOf(this), null)
     }
 
     /** Show the game name below each icon. Off by default; changing it does not reload the slot. */
@@ -84,17 +84,30 @@ class GameFlowView @JvmOverloads constructor(
     fun setSlotListener(value: SlotListener?) { listener = value }
     override fun setContentStateListener(listener: ((ComponentContentState) -> Unit)?) { stateListener = listener }
 
-    fun loadSlot(slotId: String) = bind(slotId, listOf(this))
+    fun loadSlot(slotId: String) = bind(slotId, listOf(this), null)
+
+    /** Request 1 to 50 games per API page. The view still displays at most nine. */
+    fun loadSlot(slotId: String, pageSize: Int) = bind(slotId, listOf(this), pageSize)
 
     /** Use the same response ordering and attribution for two independently positioned grids. */
     fun loadSlot(slotId: String, continuationView: GameFlowView) {
-        require(continuationView !== this) { "The second grid must be a different view" }
-        bind(slotId, listOf(this, continuationView))
+        bindPair(slotId, continuationView, null)
     }
 
-    private fun bind(slotId: String, views: List<GameFlowView>) {
+    /** Start a new paired session with an explicit API page size. */
+    fun loadSlot(slotId: String, continuationView: GameFlowView, pageSize: Int) {
+        bindPair(slotId, continuationView, pageSize)
+    }
+
+    private fun bindPair(slotId: String, continuationView: GameFlowView, pageSize: Int?) {
+        require(continuationView !== this) { "The second grid must be a different view" }
+        bind(slotId, listOf(this, continuationView), pageSize)
+    }
+
+    private fun bind(slotId: String, views: List<GameFlowView>, pageSize: Int?) {
+        require(pageSize == null || pageSize in 1..50) { "pageSize must be between 1 and 50" }
         val next = slotId.trim()
-        val group = Placement(next, views)
+        val group = Placement(next, views, pageSize)
         for (view in views) {
             view.placement?.cancel()
             if (view.slot != next || view.identity != ComponentApi.identity()) view.clearTiles()
@@ -116,7 +129,7 @@ class GameFlowView @JvmOverloads constructor(
     }
 
     /** Only an explicit load owns both views. An unattached peer never starts its own page 1. */
-    private class Placement(val slot: String, views: List<GameFlowView>) {
+    private class Placement(val slot: String, views: List<GameFlowView>, val pageSize: Int?) {
         private val members = views.map { WeakReference(it) }
         private var pending = true
         private var loading = false
@@ -165,7 +178,7 @@ class GameFlowView @JvmOverloads constructor(
     /** Stage a complete sequence, then install all tiles before delivering any host callbacks. */
     private class Request(val placement: Placement, val token: Long, val views: List<GameFlowView>,
                           val scope: List<String>, val url: String, val params: Map<String, String>) {
-        val sequence = GameFlowSequence()
+        val sequence = GameFlowSequence(placement.pageSize)
         val ready = mutableListOf<Tile>()
         private val limit = 9 * views.size
         val headers = PublicIp.current().takeIf { it.isNotEmpty() }?.let { mapOf("x-user-ip" to it) }
@@ -173,12 +186,18 @@ class GameFlowView @JvmOverloads constructor(
             views.all { it.isAttachedToWindow && it.placement === placement }
 
         fun nextPage() {
-            val args = params + ("page" to sequence.nextPage.toString())
+            val args = params + sequence.signedPageParams()
             HttpUtil.getComponent(url, args, headers, sequence.requestId.ifEmpty { null }) { result ->
                 if (!current()) return@getComponent
                 result.mapCatching(sequence::accept).onSuccess { page ->
                     if (page.isEmpty() && sequence.hasMore) nextPage() else loadBatch(page)
-                }.onFailure { failed() }
+                }.onFailure { error ->
+                    val body = result.getOrNull() ?: (error as? HttpUtil.HttpException)?.responseBody
+                    if (body != null && sequence.restartAfterRejection(body)) {
+                        ready.clear()
+                        nextPage()
+                    } else failed()
+                }
             }
         }
 
@@ -293,7 +312,7 @@ class GameFlowView @JvmOverloads constructor(
             }
         }
         addView(cell)
-        tracker.track(game.id, art)
+        tracker.track(game.id, art, slot)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

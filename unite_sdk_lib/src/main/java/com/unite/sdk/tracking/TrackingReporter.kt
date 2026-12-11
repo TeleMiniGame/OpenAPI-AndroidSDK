@@ -16,6 +16,7 @@ internal fun longBannerEventParams(game: GameSlot, slotId: String): Map<String, 
 object TrackingReporter {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var flushScheduledAtMs: Long? = null
+    private var recovered = false
     private var flushInFlight = false
     private val flushRunnable = Runnable {
         flushScheduledAtMs = null
@@ -26,7 +27,7 @@ object TrackingReporter {
         reportImpression(listOf(gs.id), 1)
     }
 
-    // LongBannerView deduplicates by game within this display, independently of the legacy global TTL.
+    // Long banners use the same page scope as other views and send each qualified impression directly.
     fun reportLongBannerImpression(gs: GameSlot, slotId: String) {
         if (gs.provisional || gs.id.isBlank() || gs.requestId.isBlank() || slotId.isBlank()) return
         reportContentEvent("show", listOf(gs.id), 1, extraParams = longBannerEventParams(gs, slotId))
@@ -80,9 +81,13 @@ object TrackingReporter {
         schedulePendingImpressionFlush()
     }
 
+    @Synchronized
     internal fun resumePendingImpressionUpload() {
         if (!GameSlotSdk.isInitialized()) return
-        ExposureStore.recoverInFlight(GameSlotSdk.impressionTtlMs)
+        if (!recovered) {
+            ExposureStore.recoverInFlight(GameSlotSdk.impressionTtlMs)
+            recovered = true
+        }
         schedulePendingImpressionFlush()
     }
 
@@ -199,9 +204,7 @@ object TrackingReporter {
 
     private fun buildSlotPayload(ids: List<String>, slotIds: Map<String, String>): String? {
         if (slotIds.isEmpty()) return null
-        val ordered = ids.map { id -> slotIds[id].orEmpty().trim() }
-        if (ordered.all { it.isEmpty() }) return null
-        return ordered.joinToString(separator = ",")
+        return slotIds[ids.first()]
     }
 
     private fun reportContentEvent(

@@ -15,6 +15,7 @@ internal class LongBannerPresentation {
     private var index = 0
     private var active: Ticket? = null
     private var ready = false
+    private var exposurePage: com.unite.sdk.tracking.ImpressionPage? = null
     private val shown = mutableSetOf<String>()
 
     fun begin(slot: String): Long {
@@ -29,7 +30,7 @@ internal class LongBannerPresentation {
 
     fun accept(token: Long, games: List<GameSlot>): Boolean {
         if (token != request) return false
-        this.games = games.take(2)
+        this.games = games
         index = 0
         suspendImages()
         return true
@@ -73,7 +74,13 @@ internal class LongBannerPresentation {
 
     fun click(): Snapshot? = active?.takeIf { ready }?.let { Snapshot(slot, it.game) }
 
-    fun exposure(): Snapshot? = click()?.takeIf { !it.game.provisional && shown.add(it.game.id) }
+    fun exposure(page: com.unite.sdk.tracking.ImpressionPage? = null): Snapshot? {
+        if (exposurePage !== page) {
+            shown.clear()
+            exposurePage = page
+        }
+        return click()?.takeIf { !it.game.provisional && shown.add(it.game.id) }
+    }
 }
 
 internal object LongBannerGeometry {

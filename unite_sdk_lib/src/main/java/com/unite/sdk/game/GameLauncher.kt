@@ -18,6 +18,7 @@ import com.unite.sdk.history.GameHistoryScope
 import com.unite.sdk.history.LocalGameHistoryProvider
 import com.unite.sdk.history.BrowserGameHistoryProvider
 import com.unite.sdk.slot.SlotListener
+import com.unite.sdk.slot.GameCenterEntry
 import com.unite.sdk.slot.GameDetail
 import com.unite.sdk.slot.GameSlot
 
@@ -39,6 +40,13 @@ object GameLauncher {
 
     fun openGame(context: Context, gs: GameSlot, listener: SlotListener?) {
         launch(context, gs.clickUrl, gs, listener)
+    }
+
+    internal const val HALL_SLOT = "com.unite.sdk.HALL_SLOT"
+    internal const val HALL_ENTRY = "com.unite.sdk.HALL_ENTRY"
+
+    internal fun openHall(context: Context, entry: GameCenterEntry, listener: SlotListener?) {
+        launch(context, entry.url, GameSlot.gameCenter(entry.url), listener, entry)
     }
 
     /** Reopen a previously saved game without generating another component click. */
@@ -92,7 +100,7 @@ object GameLauncher {
         return GameHistoryScope.fromUrl(url, container, GameSlotSdk.client_id, GameSlotSdk.uid, GameSlotSdk.app_id)
     }
 
-    private fun launch(context: Context, url: String, slot: GameSlot?, listener: SlotListener?) {
+    private fun launch(context: Context, url: String, slot: GameSlot?, listener: SlotListener?, hall: GameCenterEntry? = null) {
         val scope = runCatching { historyScope(context, url) }.getOrNull()
         if (scope == null) {
             showOpenFailure(context)
@@ -117,7 +125,7 @@ object GameLauncher {
                 if (context !is Activity) tab.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 tab.launchUrl(context, Uri.parse(url))
             } else {
-                openInBrowser(context, url, slot, listener)
+                openInBrowser(context, url, slot, listener, hall)
             }
         } catch (_: Exception) {
             showOpenFailure(context)
@@ -132,9 +140,13 @@ object GameLauncher {
         }
     }
 
-    private fun openInBrowser(context: Context, url: String, slot: GameSlot?, listener: SlotListener?) {
+    private fun openInBrowser(context: Context, url: String, slot: GameSlot?, listener: SlotListener?, hall: GameCenterEntry?) {
         val intent = Intent(context, webViewActivity)
         intent.putExtra("URL", url)
+        if (hall != null) {
+            intent.putExtra(HALL_SLOT, hall.slotId)
+            intent.putExtra(HALL_ENTRY, hall.saveState())
+        }
         if (slot != null && slot.id != GameSlot.GAME_CENTER_CONTENT_ID) {
             intent.putExtra("GAME_ID", slot.id)
             intent.putExtra("GAME_TITLE", slot.title)

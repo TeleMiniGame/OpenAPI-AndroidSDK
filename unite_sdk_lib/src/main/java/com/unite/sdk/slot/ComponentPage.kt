@@ -6,7 +6,7 @@ import com.google.gson.JsonParser
 import java.net.URI
 import java.util.Locale
 
-enum class ComponentType(val apiName: String, val maxItems: Int) {
+enum class ComponentType(val apiName: String, @Deprecated("Legacy limit; not a response capacity") val maxItems: Int) {
     NEW_GAMES("newGames", 4), RANDOM_GAMES("randomGames", 20), HISTORY_GAMES("historyGames", 20)
 }
 
@@ -49,7 +49,6 @@ internal object ComponentContract {
         require(root.get("code")?.toString() == "200") { "Component request failed: ${root.get("message")?.asString ?: "invalid code"}" }
         val data = root.getAsJsonObject("data") ?: error("Missing data")
         val raw = data.getAsJsonArray("items") ?: error("Missing items")
-        require(raw.size() <= type.maxItems) { "Too many component items" }
         require(data.get("total")?.toString()?.toIntOrNull() == raw.size()) { "Incomplete component response" }
         val mode = GameSlot.normalizeMIconMode(data.string("m_icon_mode"))
         val seen = HashSet<String>()

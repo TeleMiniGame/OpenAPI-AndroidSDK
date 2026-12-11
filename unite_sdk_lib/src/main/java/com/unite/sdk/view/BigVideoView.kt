@@ -46,6 +46,9 @@ class BigVideoView @JvmOverloads constructor(
 
 
     private var gameSlot: String? = null
+    private var displayedSlot: String? = null
+    private var requestVersion = 0L
+    private var coverVersion = 0L
     // 布局里 app:slotId 的值；attach 时若尚未 loadSlot 则自动加载（零代码接入）。
     private var pendingSlotId: String? = attrs?.let {
         val ta = context.obtainStyledAttributes(it, com.unite.sdk.R.styleable.BigVideoView)
@@ -93,6 +96,8 @@ class BigVideoView @JvmOverloads constructor(
     // 播放监控相关
     private var playStartTs = 0L  // 播放开始时间戳（毫秒）
     private var playStopTs = 0L   // 播放停止时间戳（毫秒）
+    private var playingGame: GameSlot? = null
+    private var playingSlot: String? = null
     private var isPlayingTracked = false  // 是否正在追踪播放
 
     private val impressionTracker = ImpressionTracker(
@@ -101,7 +106,7 @@ class BigVideoView @JvmOverloads constructor(
         minVisibleMs = 800L,
         throttleMs = 200L
     ) { ids ->
-        val slotIds = gameSlot
+        val slotIds = displayedSlot
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?.let { slot -> ids.associateWith { slot } }
@@ -291,7 +296,6 @@ class BigVideoView @JvmOverloads constructor(
         startShimmer()
 
         setOnClickListener { handleClick() }
-        impressionTracker.start()
     }
 
     fun setSlotListener(listener: SlotListener?) {
@@ -301,53 +305,59 @@ class BigVideoView @JvmOverloads constructor(
     fun loadSlot(gameSlot: String) {
         this.gameSlot = gameSlot
         val slotId = gameSlot
+        val request = ++requestVersion
         SlotApi.loadDisplaySlots(slotId, longBanner = false, finalOnly = contentListener != null) { result ->
+            if (request != requestVersion) return@loadDisplaySlots
+            val cover = ++coverVersion
+            val current = { request == requestVersion && cover == coverVersion }
             result.onSuccess { list ->
                 if (list.isEmpty()) {
                     hideSkeleton()
                     contentListener?.invoke(ComponentContentState.EMPTY)
-                    slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
+                    slotListener?.onSlotFailed("No slot available", slotId)
                     return@onSuccess
                 }
-                tryBindSlot(list, 0)
+                tryBindSlot(list, 0, slotId, current)
             }.onFailure {
                 hideSkeleton()
                 contentListener?.invoke(ComponentContentState.FAILED)
-                slotListener?.onSlotFailed(it.message ?: "Load failed", gameSlot ?: "")
+                slotListener?.onSlotFailed(it.message ?: "Load failed", slotId)
             }
         }
     }
 
-    private fun tryBindSlot(list: List<GameSlot>, index: Int) {
+    private fun tryBindSlot(list: List<GameSlot>, index: Int, slotId: String, current: () -> Boolean) {
         if (index >= list.size) {
             hideSkeleton()
             contentListener?.invoke(ComponentContentState.FAILED)
-            slotListener?.onSlotFailed("No slot available", gameSlot ?: "")
+            slotListener?.onSlotFailed("No slot available", slotId)
             return
         }
         val gs = list[index]
         val bannerUrl = gs.banner
         if (bannerUrl.isEmpty()) {
-            tryBindSlot(list, index + 1)
+            tryBindSlot(list, index + 1, slotId, current)
             return
         }
-        ImageLoader.loadWithFallback(
+        ImageLoader.loadDisplayCover(
+            isCurrent = current,
             urls = listOf(bannerUrl),
             target = coverImageView,
             onSuccess = {
-                bindSlot(gs)
+                bindSlot(gs, slotId)
                 contentListener?.invoke(ComponentContentState.READY)
-                slotListener?.onSlotLoaded(gs, gameSlot ?: "")
-                slotListener?.onSlotShow(gs, gameSlot ?: "")
+                slotListener?.onSlotLoaded(gs, slotId)
+                slotListener?.onSlotShow(gs, slotId)
             },
             onAllFailed = {
                 Log.w("mlog", "bigVideo[$index] banner 404，尝试下一条")
-                tryBindSlot(list, index + 1)
+                tryBindSlot(list, index + 1, slotId, current)
             }
         )
     }
 
-    private fun bindSlot(gs: GameSlot) {
+    private fun bindSlot(gs: GameSlot, slotId: String) {
+        displayedSlot = slotId
         hideSkeleton()
         currentSlot = gs
         titleView.text = gs.title
@@ -355,7 +365,7 @@ class BigVideoView @JvmOverloads constructor(
         impressionTracker.reset()
         // provisional（过期缓存兜底）内容照常渲染但不计曝光；刷新结果回来后会以非 provisional 再绑一次
         if (!gs.provisional) {
-            impressionTracker.track(gs.id, this)
+            impressionTracker.track(gs.id, this, slotId)
             impressionTracker.schedule()
         }
 
@@ -391,11 +401,9 @@ class BigVideoView @JvmOverloads constructor(
         val videoUrl = gs.video
         if (videoUrl.isNotEmpty() && isVideoUrl(videoUrl) && isGoodNetwork()) {
             // 先加载封面图作为视频占位，视频准备好后再切换
-            ImageLoader.loadWithFallback(listOf(gs.banner, gs.cover), coverImageView)
             setupVideo(videoUrl)
         } else {
             // 没有视频或网络不好，直接显示封面图
-            ImageLoader.loadWithFallback(listOf(gs.banner, gs.cover), coverImageView)
             showImageMode()
         }
     }
@@ -516,6 +524,8 @@ class BigVideoView @JvmOverloads constructor(
         if (isPlaying) {
             // 视频开始播放
             if (!isPlayingTracked) {
+                playingGame = currentSlot
+                playingSlot = displayedSlot
                 playStartTs = System.currentTimeMillis()
                 isPlayingTracked = true
                 Log.d("mlog", "bigVideo 开始播放追踪，playStartTs=$playStartTs")
@@ -538,13 +548,13 @@ class BigVideoView @JvmOverloads constructor(
                 Log.d("mlog", "bigVideo 停止播放追踪，playStopTs=$playStopTs, duration=$playDuration")
 
                 // 上报 play 事件
-                currentSlot?.let { gs ->
+                playingGame?.let { gs ->
                     TrackingReporter.reportPlay(
                         gs = gs,
                         playStartTs = playStartTs,
                         playStopTs = playStopTs,
                         playDuration = playDuration,
-                        slotId = gameSlot
+                        slotId = playingSlot
                     )
                 }
 
@@ -620,10 +630,12 @@ class BigVideoView @JvmOverloads constructor(
 
     private fun handleClick() {
         val gs = currentSlot ?: return
+        val slot = displayedSlot ?: return
+        val listener = slotListener
         if (!ClickGuard.canClick(gs.id.ifEmpty { gs.title })) return
-        slotListener?.onSlotClick(gs, gameSlot ?: "")
-        TrackingReporter.reportClick(gs, slotId = gameSlot)
-        GameLauncher.openGame(context, gs, slotListener)
+        listener?.onSlotClick(gs, slot)
+        TrackingReporter.reportClick(gs, slotId = slot)
+        GameLauncher.openGame(context, gs, listener)
     }
 
     // ── skeleton ─────────────────────────────────────────────────────────────
@@ -729,6 +741,7 @@ class BigVideoView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        impressionTracker.start()
         pendingSlotId?.let { sid ->
             pendingSlotId = null
             if (gameSlot == null) loadSlot(sid)
@@ -764,7 +777,6 @@ class BigVideoView @JvmOverloads constructor(
         videoSurfaceView.alpha = 0f
         shimmerAnimator?.cancel()
         impressionTracker.stop()
-        impressionTracker.reset()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
